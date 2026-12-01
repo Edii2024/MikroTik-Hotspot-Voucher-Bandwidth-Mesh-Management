@@ -1,0 +1,173 @@
+{% extends "admin/base.html" %}
+{% block actions %}
+<button class="btn btn-sm btn-default" id="refresh"><i class="fas fa-sync-alt"></i> Refresh</button>
+<button class="btn btn-sm btn-default" id="resolveAll" data-role="admin"><i class="fas fa-check-double"></i> Resolve all</button>
+<button class="btn btn-sm btn-primary" id="addBlock" data-role="admin"><i class="fas fa-ban"></i> Block a device / IP</button>
+{% endblock %}
+{% block content %}
+<div class="row" id="kpis">
+  {% for i in range(6) %}<div class="col-6 col-md-4 col-xl-2"><div class="kpi"><div class="skeleton" style="height:12px;width:60%"></div>
+    <div class="skeleton mt-3" style="height:26px;width:40%"></div></div></div>{% endfor %}
+</div>
+
+<div class="row">
+  <div class="col-xl-8"><div class="card">
+    <div class="card-header d-flex align-items-center">
+      <h3 class="card-title"><i class="fas fa-shield-alt"></i> Site protection</h3>
+      <a href="/admin/sites" class="btn btn-xs btn-default ml-auto"><i class="fas fa-sliders-h"></i> Bandwidth settings</a>
+    </div>
+    <div class="card-body p-0 table-responsive" id="siteTable"></div>
+  </div></div>
+  <div class="col-xl-4"><div class="card">
+    <div class="card-header"><h3 class="card-title"><i class="fas fa-info-circle"></i> How it protects you</h3></div>
+    <div class="card-body small text-muted" style="line-height:1.6">
+      <p class="mb-2"><b class="text-body">Smart fair-share</b> · nobody reserves bandwidth they don't use. When the link is full it is split evenly between active users; when it's quiet anyone can go up to their plan speed.</p>
+      <p class="mb-2"><b class="text-body">Anti-tethering</b> · packets reach each client with TTL&nbsp;1, so a phone that turns its WiFi into a hotspot (or tethers by USB/Bluetooth) can't pass the internet on. Devices that try are detected and handled by the <a href="/admin/settings">Protection settings</a>.</p>
+      <p class="mb-2"><b class="text-body">Abnormality detection</b> · cloned MAC addresses, vouchers used on a second device, traffic faster than the plan allows, connection floods and port scans.</p>
+      <p class="mb-0"><b class="text-body">Login attacks</b> · voucher-code guessing on the hotspot and portal, and Winbox/SSH/API attacks on routers, are blocked automatically for a while.</p>
+    </div>
+  </div></div>
+</div>
+
+<div class="card card-tabs">
+  <div class="card-header">
+    <ul class="nav nav-tabs">
+      <li class="nav-item"><a class="nav-link active" data-toggle="pill" href="#tab-alerts">Alerts</a></li>
+      <li class="nav-item"><a class="nav-link" data-toggle="pill" href="#tab-blocks" id="blocksTab">Blocked <span class="text-muted" id="blockCount"></span></a></li>
+    </ul>
+  </div>
+  <div class="card-body">
+    <div class="tab-content">
+      <div class="tab-pane fade show active" id="tab-alerts">
+        <div class="form-row mb-3 align-items-center">
+          <div class="col-6 col-md-2 mb-1"><select class="form-control form-control-sm" id="fStatus" aria-label="Status">
+            <option value="open">Open</option><option value="resolved">Resolved</option><option value="">All</option></select></div>
+          <div class="col-6 col-md-2 mb-1"><select class="form-control form-control-sm" id="fSeverity" aria-label="Severity">
+            <option value="">Any severity</option><option value="critical">Critical</option><option value="warning">Warning</option><option value="info">Info</option></select></div>
+          <div class="col-12 col-md-4 mb-1"><select class="form-control form-control-sm" id="fKind" aria-label="Type"><option value="">All types</option></select></div>
+          <div class="col-12 col-md-4 mb-1"><div class="custom-control custom-switch">
+            <input type="checkbox" class="custom-control-input" id="fHideInfo" checked><label class="custom-control-label" for="fHideInfo">Hide single failed logins</label></div></div>
+        </div>
+        <div class="table-responsive" id="eventTable"></div>
+      </div>
+      <div class="tab-pane fade" id="tab-blocks"><div class="table-responsive" id="blockTable"></div></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let summary = null, sites = [], timer;
+const SEV_ICON = { critical: 'fa-exclamation-circle text-danger', warning: 'fa-exclamation-triangle text-warning', info: 'fa-info-circle text-info' };
+const SCOPE = { hotspot: 'WiFi (MAC)', router: 'Router firewall', portal: 'Portal', panel: 'Admin panel' };
+function ago(s) {
+  const d = new Date(s + (s.endsWith('Z') ? '' : 'Z')), m = Math.round((Date.now() - d) / 60000);
+  if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; if (m < 1440) return Math.round(m / 60) + ' h ago';
+  return d.toLocaleDateString();
+}
+function kpi(tint, icon, label, value, sub) {
+  return `<div class="col-6 col-md-4 col-xl-2"><div class="kpi tint-${tint}"><div class="kpi-top"><span class="kpi-label">${label}</span>
+    <span class="kpi-icon" aria-hidden="true"><i class="fas ${icon}"></i></span></div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub || '&nbsp;'}</div></div></div>`;
+}
+async function loadSummary() {
+  summary = await MV.api('GET', '/api/v1/security/summary');
+  sites = summary.sites;
+  const s = summary;
+  $('#kpis').html(
+    kpi(s.open ? 'warning' : 'success', 'fa-bell', 'Open alerts', s.open, s.open ? 'need a look' : 'all clear') +
+    kpi(s.open_critical ? 'danger' : 'success', 'fa-radiation', 'Critical', s.open_critical, 'open') +
+    kpi('purple', 'fa-ban', 'Blocked now', s.blocked, 'devices & IPs') +
+    kpi('info', 'fa-wifi', 'WiFi sharing', s.tethering_24h, 'last 24 h') +
+    kpi(s.auth_attacks_24h ? 'danger' : 'neutral', 'fa-user-secret', 'Login attempts', s.auth_attacks_24h, 'failed / attacks · 24 h') +
+    kpi(s.anomalies_24h ? 'warning' : 'neutral', 'fa-wave-square', 'Anomalies', s.anomalies_24h, 'last 24 h'));
+  if ($('#fKind option').length === 1)
+    Object.entries(s.kinds).forEach(([k, v]) => $('#fKind').append(`<option value="${k}">${MV.esc(v.label)}</option>`));
+  const sw = (id, key, on, dis) => `<div class="custom-control custom-switch"><input type="checkbox" class="custom-control-input prot" id="${key}${id}"
+    data-id="${id}" data-key="${key}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}><label class="custom-control-label" for="${key}${id}"></label></div>`;
+  const admin = MV.can('admin');
+  $('#siteTable').html(sites.length ? `<table class="table table-hover mb-0"><thead><tr><th>Site</th><th>Fair-share</th><th>Block WiFi sharing</th><th>Detection</th><th class="text-right"></th></tr></thead><tbody>` +
+    sites.map(x => `<tr><td><b>${MV.esc(x.name)}</b><br><small class="text-muted">${MV.esc(x.lan_subnet)}</small></td>
+      <td>${x.fair_share ? `<span class="badge badge-success">on</span><br><small class="text-muted">${MV.speed(x.wan[0])} / ${MV.speed(x.wan[1])}</small>` : '<span class="badge badge-secondary">off</span>'}</td>
+      <td>${sw(x.id, 'anti_tether', x.anti_tether, !admin)}</td><td>${sw(x.id, 'security_monitoring', x.security_monitoring, !admin)}</td>
+      <td class="text-right">${admin ? `<button class="btn btn-xs btn-default push" data-id="${x.id}"><i class="fas fa-upload"></i> Re-apply</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
+    : '<div class="mv-empty">No sites yet. <a href="/admin/sites">Create one</a>.</div>');
+}
+async function loadEvents() {
+  const p = new URLSearchParams({ status: $('#fStatus').val(), hide_info: $('#fHideInfo').is(':checked') });
+  if ($('#fSeverity').val()) p.set('severity', $('#fSeverity').val());
+  if ($('#fKind').val()) p.set('kind', $('#fKind').val());
+  const rows = await MV.api('GET', '/api/v1/security/events?' + p);
+  $('#eventTable').html(`<table class="table table-hover"><thead><tr><th>When</th><th>What happened</th><th>Who</th><th>Where</th><th>Response</th><th></th></tr></thead><tbody>` +
+    (rows.map(e => `<tr>
+      <td class="text-nowrap"><i class="fas ${SEV_ICON[e.severity] || ''} mr-1" aria-label="${e.severity}"></i><small>${ago(e.last_seen)}</small>
+        ${e.count > 1 ? `<br><span class="badge badge-dark">×${e.count}</span>` : ''}</td>
+      <td style="min-width:260px"><b>${MV.esc(e.label)}</b><br><small class="text-muted">${MV.esc(e.message)}</small></td>
+      <td><small>${e.user ? `<code class="vc">${MV.esc(e.user)}</code><br>` : ''}${MV.esc(e.mac)}${e.mac && e.ip ? '<br>' : ''}${MV.esc(e.ip)}</small></td>
+      <td><small>${MV.esc(e.site || (e.site_id ? '#' + e.site_id : 'this server'))}${e.router ? '<br><span class="text-muted">' + MV.esc(e.router) + '</span>' : ''}</small></td>
+      <td><small>${e.action ? MV.esc(e.action) : '<span class="text-muted">-</span>'}</small></td>
+      <td class="text-right text-nowrap">
+        ${(e.mac || e.ip) && MV.can('admin') ? `<button class="btn btn-xs btn-danger blk" data-mac="${MV.esc(e.mac)}" data-ip="${MV.esc(e.ip)}" data-site="${e.site_id || ''}" title="Block"><i class="fas fa-ban"></i></button>` : ''}
+        ${e.status === 'open' ? `<button class="btn btn-xs btn-default res" data-id="${e.id}" title="Mark resolved"><i class="fas fa-check"></i></button>` : MV.badge('resolved')}</td></tr>`).join('')
+     || '<tr><td colspan="6"><div class="mv-empty"><i class="fas fa-shield-alt fa-2x d-block mb-2 text-success"></i>Nothing suspicious. Your network looks clean.</div></td></tr>') + '</tbody></table>');
+}
+async function loadBlocks() {
+  const rows = await MV.api('GET', '/api/v1/security/blocks');
+  $('#blockCount').text(rows.length ? '(' + rows.length + ')' : '');
+  $('#blockTable').html(`<table class="table table-hover"><thead><tr><th>Blocked</th><th>Where</th><th>Reason</th><th>By</th><th>Until</th><th></th></tr></thead><tbody>` +
+    (rows.map(b => `<tr><td><code class="vc">${MV.esc(b.mac || b.ip)}</code></td>
+      <td>${MV.badge(b.scope)} <small class="text-muted">${MV.esc(SCOPE[b.scope] || b.scope)}${b.site ? ' · ' + MV.esc(b.site) : ''}</small></td>
+      <td><small>${MV.esc(b.reason)}</small></td><td><small>${MV.esc(b.created_by)}</small></td>
+      <td><small>${b.expires_at ? MV.dt(b.expires_at) : 'until removed'}</small></td>
+      <td class="text-right">${MV.can('admin') ? `<button class="btn btn-xs btn-default unb" data-id="${b.id}"><i class="fas fa-unlock"></i> Unblock</button>` : ''}</td></tr>`).join('')
+     || '<tr><td colspan="6"><div class="mv-empty">Nothing is blocked right now.</div></td></tr>') + '</tbody></table>');
+}
+async function loadAll() {
+  try { await Promise.all([loadSummary(), loadEvents(), loadBlocks()]); } catch (e) { MV.fail(e); }
+}
+function blockForm(values) {
+  MV.form({ title: 'Block a device or IP', size: 'modal-md', submitLabel: 'Block', values: Object.assign({ minutes: 60, scope: 'hotspot' }, values || {}), fields: [
+    { key: 'scope', label: 'Block from', type: 'select', col: 12, options: [['hotspot', 'WiFi hotspot (by MAC)'], ['router', 'Router firewall (by IP, e.g. an attacker)'], ['portal', 'Captive portal balance checker (IP)'], ['panel', 'Admin panel login (IP)']] },
+    { key: 'site_id', label: 'Site', type: 'select', numeric: true, col: 12, options: [['', 'All sites (router/portal/panel)']].concat(sites.map(s => [s.id, s.name])) },
+    { key: 'mac_address', label: 'MAC address', col: 6, placeholder: 'AA:BB:CC:DD:EE:FF' },
+    { key: 'ip_address', label: 'IP address', col: 6 },
+    { key: 'minutes', label: 'Minutes (0 = until removed)', type: 'number', min: 0, col: 6 },
+    { key: 'reason', label: 'Reason', col: 6, default: 'Blocked by admin' }],
+    onSubmit: async d => { if (d.site_id === null || isNaN(d.site_id)) delete d.site_id;
+      const r = await MV.api('POST', '/api/v1/security/blocks', d);
+      MV.toast(r.errors.length ? 'Blocked, but: ' + r.errors.join('; ') : 'Blocked', r.errors.length ? 'warning' : 'success'); loadAll(); } });
+}
+$(document).on('change', '.prot', async function () {
+  const id = $(this).data('id'), s = sites.find(x => x.id == id), key = $(this).data('key'), on = this.checked;
+  if (key === 'anti_tether' && on && !MV.confirmBox('Block WiFi sharing on ' + s.name + '?\n\nClients will receive packets with TTL 1, so phones can no longer re-share the connection.\n\nOnly use this if your mesh nodes BRIDGE traffic (normal mesh / CAPsMAN). If a node ROUTES traffic for clients behind it, those clients would lose internet.')) { this.checked = false; return; }
+  const body = { anti_tether: s.anti_tether, security_monitoring: s.security_monitoring }; body[key] = on;
+  try {
+    const r = await MV.api('POST', `/api/v1/sites/${id}/protection`, body);
+    const bad = r.results.filter(x => !x.ok);
+    MV.toast(bad.length ? 'Saved; not applied on: ' + bad.map(x => x.router + ' (' + x.error + ')').join(', ') : 'Protection updated on ' + (r.results.length || 'no') + ' router(s)', bad.length ? 'warning' : 'success');
+  } catch (e) { MV.fail(e); this.checked = !on; }
+  loadSummary();
+});
+$(document).on('click', '.push', async function () {
+  try { const r = await MV.api('POST', `/api/v1/sites/${$(this).data('id')}/protection/apply`);
+    MV.toast(r.results.map(x => x.router + ': ' + (x.ok ? 'ok' : x.error)).join(' · ') || 'No routers in this site'); } catch (e) { MV.fail(e); }
+});
+$(document).on('click', '.res', async function () { try { await MV.api('POST', `/api/v1/security/events/${$(this).data('id')}/resolve`); loadAll(); } catch (e) { MV.fail(e); } });
+$(document).on('click', '.unb', async function () {
+  if (!MV.confirmBox('Remove this block?')) return;
+  try { await MV.api('DELETE', `/api/v1/security/blocks/${$(this).data('id')}`); MV.toast('Unblocked'); loadAll(); } catch (e) { MV.fail(e); }
+});
+$(document).on('click', '.blk', function () {
+  const mac = $(this).data('mac'), ip = $(this).data('ip'), site = $(this).data('site');
+  blockForm(mac && site ? { scope: 'hotspot', mac_address: mac, site_id: site } : { scope: 'router', ip_address: ip, site_id: site });
+});
+$('#addBlock').on('click', () => blockForm());
+$('#resolveAll').on('click', async () => { if (!MV.confirmBox('Mark every open alert as resolved?')) return;
+  try { const r = await MV.api('POST', '/api/v1/security/events/resolve-all'); MV.toast(r.resolved + ' alerts resolved'); loadAll(); } catch (e) { MV.fail(e); } });
+$('#fStatus, #fSeverity, #fKind, #fHideInfo').on('change', () => loadEvents().catch(MV.fail));
+$('#refresh').on('click', loadAll);
+$(document).on('mv:ready', () => {
+  loadAll();
+  timer = setInterval(() => { if (!document.hidden) loadAll(); }, 30000);
+});
+</script>
+{% endblock %}

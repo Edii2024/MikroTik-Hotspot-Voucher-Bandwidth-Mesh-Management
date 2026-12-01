@@ -1,0 +1,39 @@
+{% extends "admin/base.html" %}
+{% block actions %}<button class="btn btn-sm btn-success" id="addBtn" data-role="admin"><i class="fas fa-plus"></i> New plan</button>{% endblock %}
+{% block content %}
+<div class="callout callout-info small mb-3">
+  Each plan becomes a <b>Hotspot User Profile</b> on every gateway router. Speeds, burst, priority and guaranteed rate are compiled into a
+  RouterOS <code>rate-limit</code>; online-time and data quotas go on each voucher. <b>Validity</b> is wall-clock time after the first login,
+  enforced by the server. Changing speeds applies on each user's next login.
+</div>
+<div class="card"><div class="card-body p-0 table-responsive" id="table"></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+let siteList = [];
+const fields = (row) => MV.planFields(row, siteList);
+function quota(p) {
+  const t = [];
+  t.push(p.validity_hours ? `${p.validity_hours}h validity` : 'no expiry');
+  if (p.time_limit_minutes) t.push(`${p.time_limit_minutes} min online`);
+  if (p.data_limit_mb) t.push(MV.bytes(p.data_limit_mb * 1048576));
+  return t.join(' · ');
+}
+$(document).on('mv:ready', async () => { siteList = await MV.sites().catch(() => []); MV.crud({
+  el: '#table', endpoint: '/api/v1/plans', endpointBase: '/api/v1/plans', title: 'Plan', addBtn: '#addBtn', fields, canDelete: true,
+  columns: [
+    { key: 'name', label: 'Plan', render: (v, r) => `<span class="plan-swatch" style="background:${MV.esc(r.color)}"></span><b>${MV.esc(v)}</b><br><small class="text-muted">${MV.esc(r.profile_name)}</small>` },
+    { key: 'price', label: 'Price', render: v => MV.money(v) },
+    { key: 'download_kbps', label: 'Speed ↓/↑', render: (v, r) => `${MV.speed(v)} / ${MV.speed(r.upload_kbps)}` + (r.burst_download_kbps ? `<br><small class="text-success">burst ${MV.speed(r.burst_download_kbps)}</small>` : '') },
+    { key: 'priority', label: 'Prio' },
+    { key: 'validity_hours', label: 'Quota', render: (v, r) => `<small>${quota(r)}</small>` },
+    { key: 'shared_users', label: 'Devices' },
+    { key: 'rate_limit', label: 'RouterOS rate-limit', render: v => `<code class="small">${MV.esc(v)}</code>` },
+    { key: 'is_active', label: 'Status', render: v => v ? MV.badge('active') : MV.badge('disabled') },
+  ],
+  actions: [{ label: 'Push to routers', icon: 'fa-sync', role: 'admin', onClick: async r => {
+    const res = await MV.api('POST', `/api/v1/plans/${r.id}/sync`);
+    MV.toast(`Synced to ${res.ok.length} router(s)` + (res.failed.length ? `, ${res.failed.length} failed` : ''), res.failed.length ? 'warning' : 'success'); } }],
+}); });
+</script>
+{% endblock %}

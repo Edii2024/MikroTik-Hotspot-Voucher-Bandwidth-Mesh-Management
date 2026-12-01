@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: meshvoucher
+      POSTGRES_USER: meshvoucher
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-CHANGE_DB_PASS}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meshvoucher"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db: {condition: service_healthy}
+    ports: ["8000:8000"]   # put Nginx/Caddy with HTTPS in front for production
+    volumes: [appdata:/srv/data]
+
+volumes:
+  pgdata:
+  appdata:

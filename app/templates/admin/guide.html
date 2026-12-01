@@ -1,0 +1,251 @@
+{% extends "admin/base.html" %}
+{% block head %}
+<style>
+  .mv-guide { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+  .mv-guide-toc { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow-y: auto; }
+  .mv-guide-toc .card-body { padding: .75rem; }
+  .mv-guide-toc h6 { font-size: .7rem; letter-spacing: .08em; color: var(--fg-subtle); margin: .75rem .5rem .35rem; font-weight: 600; }
+  .mv-guide-toc h6:first-child { margin-top: 0; }
+  .mv-guide-toc a { display: block; padding: .3rem .5rem; border-radius: var(--r-sm); color: var(--fg-muted); font-size: .85rem; }
+  .mv-guide-toc a:hover, .mv-guide-toc a:focus { background: var(--surface-3); color: var(--fg); text-decoration: none; }
+  .mv-guide-toc a.active { background: var(--brand-soft); color: var(--brand-text); font-weight: 600; }
+  .mv-step { scroll-margin-top: 76px; }
+  .mv-step .card-header { display: flex; align-items: center; gap: .6rem; }
+  .mv-step-num { flex: none; width: 1.8rem; height: 1.8rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+                 background: var(--brand-soft); color: var(--brand-text); font-weight: 700; font-size: .85rem; }
+  .mv-step h2 { font-size: 1.05rem; font-weight: 600; margin: 0; color: var(--fg); }
+  .mv-step p, .mv-step li { color: var(--fg); line-height: 1.6; }
+  .mv-step p:last-child { margin-bottom: 0; }
+  .mv-fig { margin: 1rem 0 0; }
+  .mv-fig a { display: block; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--surface-2); }
+  .mv-fig img { display: block; width: 100%; height: auto; }
+  .mv-fig.mv-fig-phone a { max-width: 340px; }
+  .mv-fig figcaption { font-size: .8rem; color: var(--fg-muted); margin-top: .45rem; }
+  .mv-guide code { font-family: var(--font-mono); font-size: .82em; background: var(--surface-3); color: var(--fg); padding: .1em .35em; border-radius: 4px; }
+  .mv-guide pre { background: var(--surface-3); color: var(--fg); padding: .75rem 1rem; border-radius: var(--r-sm); font-size: .8rem; white-space: pre-wrap; }
+  .mv-guide-intro { font-size: 1rem; color: var(--fg-muted); }
+  @media (max-width: 991.98px) {
+    .mv-guide { grid-template-columns: minmax(0, 1fr); }
+    .mv-guide-toc { position: static; max-height: none; }
+    .mv-guide-toc .card-body { columns: 2; column-gap: .75rem; }
+    .mv-guide-toc h6, .mv-guide-toc a { break-inside: avoid; }
+  }
+</style>
+{% endblock %}
+{% macro fig(file, caption, phone=False) -%}
+<figure class="mv-fig{% if phone %} mv-fig-phone{% endif %}">
+  <a href="/static/guide/{{ file }}" target="_blank" rel="noopener" title="Open full size">
+    <img src="/static/guide/{{ file }}" alt="{{ caption }}" loading="lazy">
+  </a>
+  <figcaption>{{ caption }}</figcaption>
+</figure>
+{%- endmacro %}
+{% macro step(n, anchor, heading) -%}
+<section class="card mv-step" id="{{ anchor }}">
+  <div class="card-header"><span class="mv-step-num">{{ n }}</span><h2>{{ heading }}</h2></div>
+  <div class="card-body">{{ caller() }}</div>
+</section>
+{%- endmacro %}
+
+{% block content %}
+<div class="mv-guide">
+  <nav class="card mv-guide-toc" aria-label="Guide contents">
+    <div class="card-body">
+      <h6>GETTING STARTED</h6>
+      <a href="#sign-in">1 · Sign in</a>
+      <a href="#dashboard">2 · Dashboard</a>
+      <h6>SALES</h6>
+      <a href="#vouchers">3 · Vouchers</a>
+      <a href="#generate">4 · Generate vouchers</a>
+      <a href="#print">5 · Print tickets</a>
+      <a href="#plans">6 · Plans &amp; Bandwidth</a>
+      <h6>NETWORK</h6>
+      <a href="#sites">7 · Sites &amp; Routers</a>
+      <a href="#mesh">8 · Mesh Monitor</a>
+      <a href="#devices">9 · Device Policies</a>
+      <a href="#sessions">10 · Live Sessions</a>
+      <a href="#security">11 · Security Center</a>
+      <h6>ADMINISTRATION</h6>
+      <a href="#portal">12 · Portal Designer</a>
+      <a href="#guests">13 · What guests see</a>
+      <a href="#users">14 · Users &amp; Resellers</a>
+      <a href="#settings">15 · System Settings</a>
+      <a href="#audit">16 · Audit Log</a>
+      <h6>MORE</h6>
+      <a href="#theme-api">17 · Dark mode &amp; API</a>
+      <a href="#router-setup">18 · Prepare a router</a>
+      <a href="#faq">19 · Troubleshooting</a>
+    </div>
+  </nav>
+
+  <div>
+    <p class="mv-guide-intro">This guide walks through every page of the panel, in the order you'd set up a new network:
+      Sites &amp; Routers, then Plans, then Vouchers, then the Portal Designer. Click any screenshot to open it full size.
+      Some pages only appear for operators or admins.</p>
+
+    {% call step(1, "sign-in", "Sign in") %}
+      <p>Open <code>/admin</code> in your browser; you are sent to the sign-in page. Enter your username and password and click <b>Sign in</b>.
+        The eye icon shows the password. Change your password any time from the account menu (top right) → <b>Change password</b>.</p>
+      {{ fig("02-login-filled.png", "The sign-in page with credentials entered.") }}
+    {% endcall %}
+
+    {% call step(2, "dashboard", "Dashboard") %}
+      <p>The first page after sign-in. The top row shows revenue today and in total, active vouchers, unused stock, routers online and traffic.
+        Below are a 14-day sales chart, revenue by plan, router health, and how many vouchers are unused, active, expired or disabled.</p>
+      <ul>
+        <li><b>Refresh</b> reloads the numbers.</li>
+        <li><b>Run enforcement</b> runs the expiry and activation engine now instead of waiting for the next sweep (every 60 seconds by default).</li>
+        <li><b>Generate vouchers</b> opens the voucher form from step 4.</li>
+      </ul>
+      {{ fig("03-dashboard.png", "Dashboard: KPIs, 14-day sales, revenue by plan, router health and voucher lifecycle.") }}
+    {% endcall %}
+
+    {% call step(3, "vouchers", "Vouchers") %}
+      <p>Every voucher with its plan, site, status, usage, activation and expiry dates, and whether it reached the routers (<b>Sync</b>).
+        Filter by site, plan, status or sync state, or search by code, MAC or IP. Tick vouchers to disable, enable, delete, reset the MAC lock
+        or resync them in bulk. <b>Export CSV</b> downloads the list.</p>
+      {{ fig("04-vouchers.png", "The vouchers list with filters, search and per-voucher sync status.") }}
+    {% endcall %}
+
+    {% call step(4, "generate", "Generate a batch of vouchers") %}
+      <p>Click <b>Generate vouchers</b>. Pick the site and plan, enter a quantity (up to 5,000), and optionally a prefix, code length and a note
+        such as the customer or reseller. Click <b>Generate</b>; the codes are pushed to every gateway router of that site.
+        A voucher's validity clock starts on its first login, and it locks to the first device that uses it.</p>
+      {{ fig("05-vouchers-modal.png", "The Generate vouchers form.") }}
+    {% endcall %}
+
+    {% call step(5, "print", "Print the tickets") %}
+      <p>Open the <b>Batches &amp; printing</b> tab on the Vouchers page and open a batch. Each ticket shows the code, plan, price, speed and validity,
+        coloured by plan, ready to cut and sell.</p>
+      {{ fig("21-print-tickets.png", "A printable sheet of 20 tickets for the 1 Hour Lite plan.") }}
+    {% endcall %}
+
+    {% call step(6, "plans", "Plans & Bandwidth") %}
+      <p>Plans are the packages you sell. Each one becomes a hotspot user profile on the routers.</p>
+      {{ fig("06-plans.png", "The Plans & Bandwidth list.") }}
+      <p class="mt-3">Click <b>New plan</b> to set the name, router profile name, price and colour; download and upload speed in kbps (1024 = 1 Mbps);
+        burst; guaranteed speed; priority 1–8; idle timeout; devices at once; and quotas: validity hours after first login, online minutes and data in MB.</p>
+      {{ fig("07-plans-modal.png", "The New Plan form: package, bandwidth, quotas and validity.") }}
+    {% endcall %}
+
+    {% call step(7, "sites", "Sites & Routers") %}
+      <p>A site is one location; it holds routers with a role. A <b>Gateway</b> runs the hotspot and receives vouchers, a <b>Node</b> is a monitored mesh member,
+        and a <b>Standalone</b> router is a single-router site. Each site row links to its public portal and has Full sync, Fair-share and protection actions.</p>
+      {{ fig("08-sites.png", "Two sites and their four routers, all online.") }}
+      <p class="mt-3">Click <b>Add router</b> to enter its site, name, address, API port, username, password and role. Then use the plug icon on its row
+        to test the connection. Router passwords are stored encrypted.</p>
+      {{ fig("09-sites-modal.png", "The Add router form.") }}
+    {% endcall %}
+
+    {% call step(8, "mesh", "Mesh Monitor") %}
+      <p>Pick a site and click <b>Scan</b> to draw its topology from MikroTik neighbour discovery and the wireless registration tables.
+        Green boxes are gateways, blue are nodes; click a node for details. <b>Auto 30s</b> keeps it refreshing.</p>
+      {{ fig("10-mesh.png", "Mesh topology for a site with one gateway and two nodes.") }}
+    {% endcall %}
+
+    {% call step(9, "devices", "Device Policies") %}
+      <p>Control single devices by MAC address. <b>Allow</b> skips the voucher login (staff, VIP, access points). <b>Block</b> denies access.
+        <b>Limit</b> skips login and gives the device its own speed, guaranteed rate, priority and optional schedule such as <code>8h-18h,mon-fri</code>.</p>
+      {{ fig("11-devices.png", "Three device policies: Block, Allow and Limit.") }}
+      <p class="mt-3">Click <b>New policy</b> to add one. The arrow next to the button offers presets: CCTV, POS, staff laptop, Smart TV, IoT and VIP.</p>
+      {{ fig("12-devices-modal.png", "The New policy form.") }}
+    {% endcall %}
+
+    {% call step(10, "sessions", "Live Sessions") %}
+      <p>Who is online now: voucher, plan, device, router, uptime, traffic and expiry, with a button to disconnect a user.
+        <b>Live (10s)</b> keeps it refreshing.</p>
+      {{ fig("13-sessions.png", "Live Sessions (empty here because nobody is online).") }}
+    {% endcall %}
+
+    {% call step(11, "security", "Security Center") %}
+      <p>Counts open alerts, critical alerts, blocked devices, WiFi sharing, login attacks and anomalies. <b>Site protection</b> turns fair-share,
+        WiFi-sharing blocking (anti-tethering) and detection on or off per site. The <b>Alerts</b> and <b>Blocked</b> tabs list events and active blocks.</p>
+      {{ fig("14-security.png", "Security Center: counters, site protection switches and alerts.") }}
+      <p class="mt-3"><b>Block a device / IP</b> blocks a MAC or IP by hand for a set time.</p>
+      {{ fig("15-security-modal.png", "The Block a device / IP form.") }}
+    {% endcall %}
+
+    {% call step(12, "portal", "Portal Designer") %}
+      <p>Design the captive portal your guests see. Pick a site (or the default theme), then set the title, subtitle, announcement, logo, background,
+        colours, layout, language, terms, support phone and WhatsApp. The phone on the right is a live preview; click <b>Save &amp; refresh preview</b>.
+        The packages table sets which plans show on the portal and in what order.</p>
+      <p>To install it on a router, click <b>Router files (hosted)</b> and upload <code>login.html</code>, <code>status.html</code> and
+        <code>alogin.html</code> to the router's <code>hotspot/</code> folder. <b>Redirect file (external)</b> instead sends guests to this server's portal.</p>
+      {{ fig("16-portal.png", "Portal Designer with the live phone preview and the packages table.") }}
+    {% endcall %}
+
+    {% call step(13, "guests", "What guests see") %}
+      <p>The captive portal at <code>/portal/&lt;site&gt;</code> on a phone. Guests type the voucher code, accept the terms and tap <b>Connect</b>.
+        <b>Check my balance</b> shows remaining time and data. Opened directly in a browser it shows a preview notice, because only the router
+        supplies the login address.</p>
+      {{ fig("24-captive-portal.png", "The guest captive portal on a phone.", phone=True) }}
+    {% endcall %}
+
+    {% call step(14, "users", "Users & Resellers") %}
+      <p>Create panel accounts. Roles are Super admin, Admin, Operator and Reseller. A reseller has a prepaid credit wallet and commission percent
+        and sees only their own vouchers. Any user can be limited to certain sites.</p>
+      {{ fig("17-users.png", "The Users & Resellers list.") }}
+      {{ fig("18-users-modal.png", "The New User form: role, credit, commission and allowed sites.") }}
+    {% endcall %}
+
+    {% call step(15, "settings", "System Settings") %}
+      <p>Operational settings, stored in the database and applied at once without a restart. Tabs: Branding (company name, logo, currency,
+        time zone), Vouchers, Network, Portal, Security and Protection. Only the super admin can save.</p>
+      {{ fig("19-settings.png", "System Settings, Branding tab.") }}
+    {% endcall %}
+
+    {% call step(16, "audit", "Audit Log") %}
+      <p>A record of who did what and when: sign-ins and failed sign-ins, voucher batches, plan and portal changes, settings updates, uploads and
+        site protection changes. Filter by action with the menu at the top right.</p>
+      {{ fig("20-audit.png", "The Audit Log.") }}
+    {% endcall %}
+
+    {% call step(17, "theme-api", "Dark mode and API docs") %}
+      <p>The half-circle icon in the top bar switches between Light, Dark and System themes.</p>
+      {{ fig("22-dashboard-dark.png", "The dashboard in dark mode.") }}
+      <p class="mt-3"><b>API docs</b> in the top bar opens the interactive REST API reference at <code>/docs</code>.
+        Sign in with <code>POST /api/v1/auth/login</code> to get a token, then call any endpoint.</p>
+      {{ fig("23-api-docs.png", "Interactive API docs at /docs.") }}
+    {% endcall %}
+
+    {% call step(18, "router-setup", "Prepare a MikroTik router") %}
+      <p>Before adding a router in step 7, allow API access from this server on the router (RouterOS terminal):</p>
+<pre>/ip service set api address=&lt;SERVER_IP&gt;/32
+/user group add name=mv policy=read,write,api,test,policy,sensitive
+/user add name=meshvoucher group=mv password=&lt;STRONG&gt; address=&lt;SERVER_IP&gt;/32</pre>
+      <p>Reach remote sites over a WireGuard, L2TP or SSTP VPN rather than exposing the API to the internet.</p>
+    {% endcall %}
+
+    {% call step(19, "faq", "Troubleshooting") %}
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Problem</th><th>Cause and fix</th></tr></thead>
+          <tbody>
+            <tr><td>Router test connection fails</td><td>Check the API service is enabled and allowed from the server IP, the user group has the <code>api</code> policy, and the VPN is up.</td></tr>
+            <tr><td>The portal says "Preview mode: the router login address is missing"</td><td>Normal when opened directly. Guests reach it through the router's hotspot, which supplies the login address.</td></tr>
+            <tr><td>Vouchers expire a little late</td><td>The engine runs every 60 seconds by default. Click <b>Run enforcement</b> on the dashboard to run it now.</td></tr>
+            <tr><td>A voucher won't work on a second phone</td><td>Vouchers lock to the first device. Use <b>reset MAC</b> on the Vouchers page, or sell a plan with more devices at once.</td></tr>
+            <tr><td>A menu page is missing</td><td>Pages depend on your role. Ask an admin to change your role or allowed sites.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    {% endcall %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+/* highlight the section in view in the contents list */
+(function () {
+  const links = Array.from(document.querySelectorAll('.mv-guide-toc a'));
+  const byId = Object.fromEntries(links.map(a => [a.getAttribute('href').slice(1), a]));
+  if (!('IntersectionObserver' in window)) return;
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting) { links.forEach(a => a.classList.remove('active')); (byId[e.target.id] || {}).classList?.add('active'); }
+    });
+  }, { rootMargin: '-80px 0px -70% 0px' });
+  document.querySelectorAll('.mv-step').forEach(s => io.observe(s));
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Sign in · SuuLink Voucher Wifi</title>
+  <script>
+    (function () {
+      var t = 'system'; try { t = localStorage.getItem('mv_theme') || 'system'; } catch (e) {}
+      var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@500;600&family=Fira+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5.15.4/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/admin-lte@3.2/dist/css/adminlte.min.css">
+  <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body class="mv-auth">
+<aside class="mv-auth-hero" aria-hidden="true">
+  <div class="d-flex align-items-center" style="gap:.75rem">
+    <span class="brand-mark"><i class="fas fa-wifi"></i></span>
+    <b style="font-size:1.1rem;color:#fff">SuuLink Voucher Wifi</b>
+  </div>
+  <div>
+    <h2>Run paid WiFi across every site from one place.</h2>
+    <p class="lead mt-3">Vouchers, speed plans, mesh routers and captive portals for MikroTik, managed centrally.</p>
+    <div class="mv-feature"><i class="fas fa-ticket-alt"></i><div><b class="text-white">Vouchers in seconds</b><br>Batch-generate, print and sell. They activate on first login.</div></div>
+    <div class="mv-feature"><i class="fas fa-tachometer-alt"></i><div><b class="text-white">Fair bandwidth</b><br>Burst, priority and per-device limits pushed to every router.</div></div>
+    <div class="mv-feature"><i class="fas fa-project-diagram"></i><div><b class="text-white">Mesh-aware</b><br>Users roam between gateways. Live topology and router health.</div></div>
+  </div>
+  <div class="mv-glass-stat">
+    <div><b>RouterOS</b><span>v6 &amp; v7</span></div>
+    <div><b>Multi-site</b><span>mesh &amp; standalone</span></div>
+    <div><b>EN / FR</b><span>captive portal</span></div>
+  </div>
+</aside>
+
+<main class="mv-auth-main">
+  <div class="mv-auth-card">
+    <div class="d-flex align-items-center mb-4 d-lg-none" style="gap:.6rem">
+      <span class="brand-mark" style="width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(135deg,#22c55e,#0ea5e9);color:#052e16"><i class="fas fa-wifi"></i></span>
+      <b id="brandMobile" style="font-size:1.05rem">SuuLink Voucher Wifi</b>
+    </div>
+    <h1>Welcome back</h1>
+    <p class="text-muted mb-4">Sign in to the <span id="brand">SuuLink Voucher Wifi</span> control panel.</p>
+    <div class="alert alert-danger d-none" id="err" role="alert"></div>
+    <form id="loginForm" novalidate>
+      <div class="form-group">
+        <label for="u">Username</label>
+        <input type="text" class="form-control" id="u" autocomplete="username" required autofocus>
+      </div>
+      <div class="form-group">
+        <label for="p">Password</label>
+        <div class="mv-pw-wrap">
+          <input type="password" class="form-control" id="p" autocomplete="current-password" required>
+          <button type="button" class="mv-pw-toggle" id="pwToggle" aria-label="Show password"><i class="far fa-eye"></i></button>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block mt-4" id="submitBtn"><span>Sign in</span> <i class="fas fa-arrow-right"></i></button>
+    </form>
+    <p class="text-center text-muted small mt-5 mb-0">Developed by <a href="https://suulink.com" target="_blank" rel="noopener">SuuLink</a></p>
+  </div>
+</main>
+
+<script>
+fetch('/api/v1/public-settings').then(r => r.json()).then(s => {
+  if (s.company_name) { document.getElementById('brand').textContent = s.company_name; document.getElementById('brandMobile').textContent = s.company_name; }
+}).catch(() => {});
+const pw = document.getElementById('p'), tg = document.getElementById('pwToggle');
+tg.addEventListener('click', () => {
+  const show = pw.type === 'password'; pw.type = show ? 'text' : 'password';
+  tg.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  tg.innerHTML = show ? '<i class="far fa-eye-slash"></i>' : '<i class="far fa-eye"></i>';
+});
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('err'), btn = document.getElementById('submitBtn');
+  err.classList.add('d-none');
+  if (!e.target.checkValidity()) { err.textContent = 'Enter your username and password.'; err.classList.remove('d-none'); return; }
+  btn.disabled = true; btn.querySelector('span').textContent = 'Signing in…';
+  try {
+    const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: document.getElementById('u').value, password: pw.value }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Login failed');
+    try { localStorage.setItem('mv_token', d.access_token); localStorage.setItem('mv_role', d.role); } catch (x) {}
+    location.href = '/admin/dashboard';
+  } catch (x) {
+    err.textContent = x.message || 'Network error'; err.classList.remove('d-none');
+    btn.disabled = false; btn.querySelector('span').textContent = 'Sign in';
+  }
+});
+</script>
+</body>
+</html>

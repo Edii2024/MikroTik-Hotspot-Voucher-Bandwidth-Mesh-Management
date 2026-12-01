@@ -1,0 +1,72 @@
+{% extends "admin/base.html" %}
+{% block actions %}
+<select class="form-control form-control-sm d-inline-block" style="width:200px" id="siteFilter"></select>
+<div class="btn-group" data-role="admin">
+  <button class="btn btn-sm btn-success" id="addBtn"><i class="fas fa-plus"></i> New policy</button>
+  <button class="btn btn-sm btn-success dropdown-toggle dropdown-toggle-split" data-toggle="dropdown"></button>
+  <div class="dropdown-menu dropdown-menu-right" id="presetMenu"><h6 class="dropdown-header">Start from preset</h6></div>
+</div>
+{% endblock %}
+{% block content %}
+<div class="callout callout-info small">
+  Per-device control by MAC address. <b>Allow</b> = bypass the voucher login (VIP, staff, APs). <b>Block</b> = deny access.
+  <b>Limit</b> = bypass login <i>and</i> give the device its own queue: max speed, guaranteed rate, burst, priority and an optional
+  time-of-day schedule (e.g. <code>8h-18h,mon,tue,wed,thu,fri</code>). IPs are taken from DHCP leases if you leave them blank — reserve
+  a static lease for reliable queues.
+</div>
+<div class="card"><div class="card-body p-0 table-responsive" id="table"></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+let crud, sitesById = {}, presets = {};
+const fields = () => [
+  { type: 'section', label: 'Device' },
+  { key: 'site_id', label: 'Site', type: 'select', numeric: true, required: true, col: 4, options: Object.values(sitesById).map(s => [s.id, s.name]) },
+  { key: 'mac_address', label: 'MAC address', required: true, col: 4, placeholder: 'AA:BB:CC:DD:EE:FF' },
+  { key: 'ip_address', label: 'IP (optional)', col: 4, placeholder: 'auto from DHCP' },
+  { key: 'label', label: 'Label', col: 6, placeholder: 'Front-gate CCTV' },
+  { key: 'device_type', label: 'Type', type: 'select', col: 3, options: ['phone', 'laptop', 'tv', 'cctv', 'pos', 'iot', 'server', 'ap', 'other'] },
+  { key: 'action', label: 'Action', type: 'select', col: 3, options: [['limit', 'Limit (own queue)'], ['allow', 'Allow (bypass)'], ['block', 'Block']] },
+  { type: 'section', label: 'Bandwidth (kbps) — for Limit, or Allow with a cap' },
+  { key: 'download_kbps', label: 'Max download', type: 'number', min: 0, col: 3 },
+  { key: 'upload_kbps', label: 'Max upload', type: 'number', min: 0, col: 3 },
+  { key: 'min_download_kbps', label: 'Guaranteed ↓', type: 'number', min: 0, col: 3 },
+  { key: 'min_upload_kbps', label: 'Guaranteed ↑', type: 'number', min: 0, col: 3 },
+  { key: 'burst_download_kbps', label: 'Burst ↓', type: 'number', min: 0, col: 3 },
+  { key: 'burst_upload_kbps', label: 'Burst ↑', type: 'number', min: 0, col: 3 },
+  { key: 'priority', label: 'Priority', type: 'select', numeric: true, col: 3, default: 8, options: [1, 2, 3, 4, 5, 6, 7, 8] },
+  { key: 'schedule', label: 'Schedule', col: 3, placeholder: '8h-18h,mon,fri', help: 'Blank = always' },
+  { key: 'is_active', label: 'Active', type: 'checkbox', default: true },
+];
+const icons = { phone: 'fa-mobile-alt', laptop: 'fa-laptop', tv: 'fa-tv', cctv: 'fa-video', pos: 'fa-cash-register', iot: 'fa-microchip', server: 'fa-server', ap: 'fa-broadcast-tower', other: 'fa-question-circle' };
+$(document).on('mv:ready', async () => {
+  const sites = await MV.sites(); sites.forEach(s => sitesById[s.id] = s);
+  MV.fillSelect('#siteFilter', sites, 'name', 'id', 'All sites');
+  presets = await MV.api('GET', '/api/v1/devices/presets');
+  Object.entries(presets).forEach(([k, p]) => $('#presetMenu').append(`<a class="dropdown-item preset" href="#" data-k="${k}"><i class="fas ${icons[p.device_type] || 'fa-star'} mr-2"></i>${MV.esc(p.label)}</a>`));
+  crud = MV.crud({
+    el: '#table', endpoint: () => '/api/v1/devices' + ($('#siteFilter').val() ? '?site_id=' + $('#siteFilter').val() : ''),
+    endpointBase: '/api/v1/devices', title: 'Device policy', addBtn: '#addBtn', fields, canDelete: true,
+    defaults: { site_id: sites[0] && sites[0].id, action: 'limit', priority: 8, is_active: true, device_type: 'other' },
+    columns: [
+      { key: 'label', label: 'Device', render: (v, r) => `<i class="fas ${icons[r.device_type]} text-muted mr-1"></i><b>${MV.esc(v || r.device_type)}</b><br><code class="small">${MV.esc(r.mac_address)}</code> <small class="text-muted">${MV.esc(r.ip_address)}</small>` },
+      { key: 'site_id', label: 'Site', render: v => MV.esc((sitesById[v] || {}).name) },
+      { key: 'action', label: 'Action', render: v => MV.badge(v) },
+      { key: 'download_kbps', label: 'Max ↓/↑', render: (v, r) => v || r.upload_kbps ? `${MV.speed(v)} / ${MV.speed(r.upload_kbps)}` : '-' },
+      { key: 'min_download_kbps', label: 'Guaranteed', render: (v, r) => v || r.min_upload_kbps ? `${MV.speed(v)} / ${MV.speed(r.min_upload_kbps)}` : '-' },
+      { key: 'priority', label: 'Prio' },
+      { key: 'schedule', label: 'Schedule', render: v => v ? `<code>${MV.esc(v)}</code>` : '<span class="text-muted">always</span>' },
+      { key: 'synced', label: 'Router', render: (v, r) => v ? '<i class="fas fa-check-circle text-success"></i>' : `<span class="text-danger small" title="${MV.esc(r.sync_error)}"><i class="fas fa-exclamation-triangle"></i> ${MV.esc(r.sync_error.slice(0, 60))}</span>` },
+    ],
+    actions: [{ label: 'Re-apply on routers', icon: 'fa-sync', onClick: async (r, reload) => { const d = await MV.api('POST', `/api/v1/devices/${r.id}/sync`); d.synced ? MV.toast('Applied') : MV.fail(new Error(d.sync_error)); reload(); } }],
+  });
+  $('#siteFilter').on('change', () => crud.load());
+  $(document).on('click', '.preset', function (e) {
+    e.preventDefault();
+    const p = presets[$(this).data('k')];
+    MV.form({ title: 'New device · ' + p.label, fields: fields(), values: { site_id: sites[0] && sites[0].id, priority: 8, is_active: true, ...p },
+      onSubmit: async d => { await MV.api('POST', '/api/v1/devices', d); MV.toast('Device policy saved'); crud.load(); } });
+  });
+});
+</script>
+{% endblock %}

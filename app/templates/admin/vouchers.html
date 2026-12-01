@@ -1,0 +1,150 @@
+{% extends "admin/base.html" %}
+{% block actions %}
+<button class="btn btn-sm btn-success" id="genBtn"><i class="fas fa-magic"></i> Generate vouchers</button>
+<a class="btn btn-sm btn-outline-secondary" id="csvBtn" data-role="operator" href="#"><i class="fas fa-file-csv"></i> Export CSV</a>
+{% endblock %}
+{% block content %}
+<div class="card card-primary card-outline card-tabs">
+  <div class="card-header p-0 pt-1 border-bottom-0">
+    <ul class="nav nav-tabs">
+      <li class="nav-item"><a class="nav-link active" data-toggle="pill" href="#tab-list">Vouchers</a></li>
+      <li class="nav-item"><a class="nav-link" data-toggle="pill" href="#tab-batches" id="batchesTab">Batches & printing</a></li>
+    </ul>
+  </div>
+  <div class="card-body">
+    <div class="tab-content">
+      <div class="tab-pane fade show active" id="tab-list">
+        <div class="form-row mb-2">
+          <div class="col-md-2 mb-1"><select class="form-control form-control-sm" id="fSite"></select></div>
+          <div class="col-md-2 mb-1"><select class="form-control form-control-sm" id="fPlan"></select></div>
+          <div class="col-md-2 mb-1"><select class="form-control form-control-sm" id="fStatus">
+            <option value="">All statuses</option><option>unused</option><option>active</option><option>expired</option><option>disabled</option></select></div>
+          <div class="col-md-2 mb-1"><select class="form-control form-control-sm" id="fSynced">
+            <option value="">Sync: any</option><option value="true">Synced</option><option value="false">Not synced</option></select></div>
+          <div class="col-md-4 mb-1"><div class="input-group input-group-sm"><input class="form-control" id="fSearch" placeholder="Search code, MAC, IP">
+            <div class="input-group-append"><button class="btn btn-primary" id="fGo"><i class="fas fa-search"></i></button></div></div></div>
+        </div>
+        <div class="mb-2" id="bulkBar" style="display:none">
+          <span class="mr-2"><b id="selCount">0</b> selected</span>
+          <button class="btn btn-xs btn-warning bulk" data-a="disable"><i class="fas fa-ban"></i> Disable</button>
+          <button class="btn btn-xs btn-success bulk" data-a="enable"><i class="fas fa-check"></i> Enable</button>
+          <button class="btn btn-xs btn-info bulk" data-a="reset_mac"><i class="fas fa-unlink"></i> Reset MAC</button>
+          <button class="btn btn-xs btn-secondary bulk" data-a="resync"><i class="fas fa-sync"></i> Re-sync</button>
+          <button class="btn btn-xs btn-danger bulk" data-a="delete" data-role="admin"><i class="fas fa-trash"></i> Delete</button>
+        </div>
+        <div class="table-responsive" id="vTable"></div>
+        <div class="d-flex justify-content-between align-items-center mt-2">
+          <small class="text-muted" id="vInfo"></small>
+          <div class="btn-group btn-group-sm"><button class="btn btn-default" id="prev">&laquo; Prev</button><button class="btn btn-default" id="next">Next &raquo;</button></div>
+        </div>
+      </div>
+      <div class="tab-pane fade" id="tab-batches"><div class="table-responsive" id="bTable"></div></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let batchFilter = null, page = 1, perPage = 50, total = 0, sitesById = {}, plansById = {};
+const sel = new Set();
+function q() {
+  const p = new URLSearchParams({ page, per_page: perPage });
+  [['site_id', '#fSite'], ['plan_id', '#fPlan'], ['status', '#fStatus'], ['synced', '#fSynced'], ['search', '#fSearch']]
+    .forEach(([k, s]) => { const v = $(s).val(); if (v) p.set(k, v); });
+  if (batchFilter) p.set('batch_id', batchFilter);
+  return p;
+}
+async function loadVouchers() {
+  try {
+    const d = await MV.api('GET', '/api/v1/vouchers?' + q());
+    total = d.total; sel.clear(); updateBulk();
+    $('#vTable').html(`<table class="table table-sm table-hover"><thead class="thead-light"><tr>
+      <th class="sel-col"><input type="checkbox" id="selAll"></th><th>Code</th><th>Password</th><th>Plan</th><th>Site</th><th>Status</th>
+      <th>Device</th><th>Usage</th><th>Activated</th><th>Expires</th><th>Sync</th><th></th></tr></thead><tbody>` +
+      (d.items.map(v => `<tr>
+        <td><input type="checkbox" class="sel" value="${v.id}"></td>
+        <td><code class="vc">${MV.esc(v.code)}</code></td><td><code class="vc text-muted">${v.password === v.code ? '=' : MV.esc(v.password)}</code></td>
+        <td>${plansById[v.plan_id] ? `<span class="plan-swatch" style="background:${MV.esc(plansById[v.plan_id].color)}"></span>${MV.esc(plansById[v.plan_id].name)}` : v.plan_id}</td>
+        <td>${MV.esc((sitesById[v.site_id] || {}).name || v.site_id)}</td><td>${MV.badge(v.status)}</td>
+        <td><small>${MV.esc(v.mac_address) || '-'}<br><span class="text-muted">${MV.esc(v.last_ip)}</span></small></td>
+        <td><small>↓${MV.bytes(v.bytes_out)} ↑${MV.bytes(v.bytes_in)}<br>${Math.round(v.uptime_seconds / 60)} min</small></td>
+        <td><small>${MV.dt(v.activated_at)}</small></td><td><small>${MV.dt(v.expires_at)}</small></td>
+        <td>${v.synced ? '<i class="fas fa-check-circle text-success"></i>' : `<i class="fas fa-exclamation-triangle text-danger" title="${MV.esc(v.sync_error)}"></i>`}</td>
+        <td class="text-nowrap"><button class="btn btn-xs btn-default ext" data-id="${v.id}" title="Extend validity"><i class="fas fa-clock"></i></button></td>
+      </tr>`).join('') || '<tr><td colspan="12" class="text-center text-muted py-4">No vouchers match</td></tr>') + '</tbody></table>');
+    const from = total ? (page - 1) * perPage + 1 : 0;
+    $('#vInfo').text(`Showing ${from}-${Math.min(page * perPage, total)} of ${total}`);
+    $('#prev').prop('disabled', page <= 1); $('#next').prop('disabled', page * perPage >= total);
+  } catch (e) { MV.fail(e); }
+}
+function updateBulk() { $('#selCount').text(sel.size); $('#bulkBar').toggle(sel.size > 0); }
+$(document).on('change', '.sel', function () { this.checked ? sel.add(+this.value) : sel.delete(+this.value); updateBulk(); });
+$(document).on('change', '#selAll', function () { $('.sel').prop('checked', this.checked).trigger('change'); });
+$(document).on('click', '.ext', function () {
+  const id = $(this).data('id');
+  MV.form({ title: 'Extend voucher', size: 'modal-sm', fields: [{ key: 'extend_hours', label: 'Add hours', type: 'number', min: 1, default: 24, required: true }],
+    onSubmit: async d => { await MV.api('PATCH', '/api/v1/vouchers/' + id, d); MV.toast('Extended'); loadVouchers(); } });
+});
+$('.bulk').on('click', async function () {
+  const a = $(this).data('a');
+  if (a === 'delete' && !MV.confirmBox(`Delete ${sel.size} vouchers from the system and routers?`)) return;
+  try { const r = await MV.api('POST', '/api/v1/vouchers/bulk', { ids: [...sel], action: a }); MV.toast(`${r.affected} vouchers updated`); loadVouchers(); }
+  catch (e) { MV.fail(e); }
+});
+$('#fGo, #fSite, #fPlan, #fStatus, #fSynced').on('click change', function (e) { if (e.type === 'click' && this.tagName === 'SELECT') return; page = 1; batchFilter = null; loadVouchers(); });
+$('#fSearch').on('keyup', e => { if (e.key === 'Enter') { page = 1; batchFilter = null; loadVouchers(); } });
+$('#prev').on('click', () => { page--; loadVouchers(); });
+$('#next').on('click', () => { page++; loadVouchers(); });
+$('#csvBtn').on('click', async e => {
+  e.preventDefault();
+  const r = await fetch('/api/v1/vouchers/export.csv' + ($('#fStatus').val() ? '?status=' + $('#fStatus').val() : ''), { headers: { Authorization: 'Bearer ' + MV.token() } });
+  const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'vouchers.csv'; a.click();
+});
+
+async function loadBatches() {
+  try {
+    const b = await MV.api('GET', '/api/v1/vouchers/batches');
+    $('#bTable').html(`<table class="table table-sm table-hover"><thead class="thead-light"><tr><th>#</th><th>Created</th><th>Site</th><th>Plan</th><th>Qty</th><th>Value</th><th>Note</th><th></th></tr></thead><tbody>` +
+      (b.map(x => `<tr><td>${x.id}</td><td>${MV.dt(x.created_at)}</td><td>${MV.esc((sitesById[x.site_id] || {}).name)}</td><td>${MV.esc((plansById[x.plan_id] || {}).name)}</td>
+       <td>${x.quantity}</td><td>${MV.money(x.total_value)}</td><td>${MV.esc(x.note)}</td>
+       <td class="text-right text-nowrap"><a class="btn btn-xs btn-primary" target="_blank" href="/api/v1/vouchers/print?batch_id=${x.id}&token=${encodeURIComponent(MV.token())}"><i class="fas fa-print"></i> Print tickets</a>
+       <button class="btn btn-xs btn-default show-batch" data-id="${x.id}"><i class="fas fa-list"></i> View</button></td></tr>`).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">No batches yet</td></tr>') + '</tbody></table>');
+  } catch (e) { MV.fail(e); }
+}
+$(document).on('click', '.show-batch', function () {
+  page = 1; batchFilter = $(this).data('id'); $('a[href="#tab-list"]').tab('show');
+  $('#vInfo').text('Batch #' + batchFilter); loadVouchers();
+});
+$('#batchesTab').on('shown.bs.tab', loadBatches);
+
+async function openGenerate() {
+  const [sites, plans] = [await MV.sites(), (await MV.plans()).filter(p => p.is_active)];
+  if (!sites.length || !plans.length) return MV.fail(new Error('Create a site and a plan first'));
+  MV.form({ title: 'Generate vouchers', submitLabel: 'Generate', fields: [
+    { key: 'site_id', label: 'Site', type: 'select', numeric: true, options: sites.map(s => [s.id, s.name]), col: 6, required: true },
+    { key: 'plan_id', label: 'Plan', type: 'select', numeric: true, col: 6, required: true,
+      options: plans.map(p => [p.id, `${p.name} · ${MV.speed(p.download_kbps)} · ${MV.money(p.price)}`]) },
+    { key: 'quantity', label: 'Quantity', type: 'number', min: 1, default: 20, col: 4, required: true },
+    { key: 'prefix', label: 'Prefix (optional)', col: 4, placeholder: 'uses setting if blank' },
+    { key: 'code_length', label: 'Code length', type: 'number', min: 4, col: 4, placeholder: 'from settings' },
+    { key: 'note', label: 'Note / customer / reseller', col: 12 },
+  ], onSubmit: async d => {
+    if (!d.prefix) delete d.prefix; if (!d.code_length) delete d.code_length;
+    const r = await MV.api('POST', '/api/v1/vouchers/generate', d);
+    MV.toast(`${r.vouchers.length} vouchers created` + (r.sync ? ` · ${r.sync.pushed} pushed to routers` + (r.sync.failed ? `, ${r.sync.failed} failed` : '') : ''), r.sync && r.sync.failed ? 'warning' : 'success');
+    window.open(`/api/v1/vouchers/print?batch_id=${r.batch.id}&token=${encodeURIComponent(MV.token())}`, '_blank');
+    loadVouchers();
+  } });
+}
+$('#genBtn').on('click', openGenerate);
+
+$(document).on('mv:ready', async () => {
+  const [sites, plans] = [await MV.sites(), await MV.plans()];
+  sites.forEach(s => sitesById[s.id] = s); plans.forEach(p => plansById[p.id] = p);
+  MV.fillSelect('#fSite', sites, 'name', 'id', 'All sites');
+  MV.fillSelect('#fPlan', plans, 'name', 'id', 'All plans');
+  loadVouchers();
+  if (location.hash === '#generate') openGenerate();
+});
+</script>
+{% endblock %}
