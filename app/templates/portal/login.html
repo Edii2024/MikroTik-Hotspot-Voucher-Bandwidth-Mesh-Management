@@ -1,0 +1,480 @@
+{%- set hosted = mode == 'hosted' -%}
+{%- set T = {
+  'en': {'code':'Voucher code','user':'Username','pass':'Password','pin':'PIN','connect':'Connect','connecting':'Connecting…',
+         'signin':'Get online','hint_voucher':'Enter the code printed on your ticket.','hint_user':'Sign in with your account.',
+         'plans':'Packages','check':'Check my balance','checkbtn':'Check','terms':'I accept the terms of use','help':'Need help?',
+         'devices':'devices','validity':'valid','unlimited':'Unlimited','data':'data','unl_data':'Unlimited data','online':'online','show':'Show','hide':'Hide','clear':'Clear',
+         'req_code':'Enter your voucher code.','req_user':'Enter your username.','req_pass':'Enter your password.','req_pin':'Enter your PIN.',
+         'req_terms':'Please accept the terms of use to continue.','st_plan':'Package','st_time':'Time left','st_online':'Online time left',
+         'st_data':'Data left','st_used':'Used','notfound':'We couldn\'t find that voucher. Check the code and try again.',
+         'neterr':'Network error, please try again.','unused':'Not used yet','active':'Active','expired':'Expired','disabled':'Disabled',
+         'down':'Download','up':'Upload','preview':'Preview mode: the router login address is missing, so signing in is disabled.',
+         'privacy':'Privacy notice'},
+  'fr': {'code':'Code du ticket','user':"Nom d'utilisateur",'pass':'Mot de passe','pin':'PIN','connect':'Se connecter','connecting':'Connexion…',
+         'signin':'Accéder à Internet','hint_voucher':'Saisissez le code imprimé sur votre ticket.','hint_user':'Connectez-vous avec votre compte.',
+         'plans':'Forfaits','check':'Vérifier mon solde','checkbtn':'Vérifier','terms':"J'accepte les conditions d'utilisation",'help':"Besoin d'aide ?",
+         'devices':'appareils','validity':'de validité','unlimited':'Illimité','data':'de données','unl_data':'Données illimitées','online':'en ligne','show':'Afficher','hide':'Masquer','clear':'Effacer',
+         'req_code':'Saisissez votre code.','req_user':"Saisissez votre nom d'utilisateur.",'req_pass':'Saisissez votre mot de passe.','req_pin':'Saisissez votre PIN.',
+         'req_terms':"Veuillez accepter les conditions d'utilisation.",'st_plan':'Forfait','st_time':'Temps restant','st_online':'Temps en ligne restant',
+         'st_data':'Données restantes','st_used':'Utilisé','notfound':'Ticket introuvable. Vérifiez le code et réessayez.',
+         'neterr':'Erreur réseau, veuillez réessayer.','unused':'Pas encore utilisé','active':'Actif','expired':'Expiré','disabled':'Désactivé',
+         'down':'Descendant','up':'Montant','preview':"Mode aperçu : l'adresse de connexion du routeur est absente, la connexion est désactivée.",
+         'privacy':'Politique de confidentialité'}
+} -%}
+{%- set L = T[t.language] if t.language in T else T['en'] -%}
+{%- set voucher = t.login_mode == 'voucher' -%}
+{%- set single = voucher and s.voucher_same_password -%}
+{%- set mixed = s.voucher_charset == 'alnum_mixed' -%}
+{%- set checker = t.show_status_check and site and (not hosted or api_base) -%}
+{%- set light = t.background_color|is_light -%}
+{#- Terms acceptance is recorded on this server (needs the server reachable before login when hosted). -#}
+{%- set consent_url = (api_base ~ '/api/v1/public/' ~ site.slug ~ '/consent') if (t.require_terms and site and (not hosted or api_base)) else '' -%}
+<!DOCTYPE html>
+<html lang="{{ t.language }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="{{ t.background_color }}">
+<meta name="color-scheme" content="{{ 'light' if light else 'dark' }}">
+<meta http-equiv="pragma" content="no-cache"><meta http-equiv="expires" content="-1">
+<title>{{ t.title }}</title>
+<style>
+  /* Self-contained on purpose: before login the walled garden blocks font/CDN hosts.
+     Colours come from the operator's portal theme; everything else is derived from them. */
+  :root {
+    --p: {{ t.primary_color }}; --on-p: {{ t.primary_color|on_color }};
+    --bg: {{ t.background_color }}; --fg: {{ t.text_color }};
+    --radius: 20px; --ease: cubic-bezier(.2,.7,.2,1);
+    --ring: rgba(127,127,127,.35);
+  }
+  .theme-dark  { --surface: rgba(255,255,255,.06); --surface-2: rgba(255,255,255,.04); --line: rgba(255,255,255,.12);
+                 --field: rgba(255,255,255,.07); --field-line: rgba(255,255,255,.18); --shadow: 0 30px 80px rgba(0,0,0,.45); --danger: #fca5a5; }
+  .theme-light { --surface: rgba(255,255,255,.88); --surface-2: rgba(15,23,42,.035); --line: rgba(15,23,42,.10);
+                 --field: #fff; --field-line: rgba(15,23,42,.18); --shadow: 0 30px 80px rgba(15,23,42,.14); --danger: #b91c1c; }
+  @supports (color: color-mix(in srgb, red, blue)) {
+    :root { --ring: color-mix(in srgb, var(--p) 38%, transparent); --p-soft: color-mix(in srgb, var(--p) 14%, transparent); }
+    .theme-dark  { --surface: color-mix(in srgb, var(--bg) 84%, #fff 16%); --surface-2: color-mix(in srgb, var(--bg) 90%, #fff 10%); }
+    .theme-light { --surface: color-mix(in srgb, var(--bg) 70%, #fff 30%); }
+  }
+  {% if t.background_url %}.theme-dark { --surface: rgba(10,14,24,.78); } .theme-light { --surface: rgba(255,255,255,.9); }{% endif %}
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--fg); line-height: 1.5;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none; }
+  button, input { font: inherit; color: inherit; }
+  a { color: inherit; }
+  svg.i { width: 1em; height: 1em; display: inline-block; vertical-align: -.125em; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .muted { opacity: .72; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ---------- backdrop ---------- */
+  .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+    background: var(--bg) {% if t.background_url %}url('{{ t.background_url }}') center/cover no-repeat{% endif %}; }
+  {% if t.background_url %}
+  .bg::after { content: ""; position: absolute; inset: 0;
+    background: {{ 'linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,.75))' if light else 'linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,.72))' }}; }
+  {% else %}
+  .bg::before, .bg::after { content: ""; position: absolute; border-radius: 50%; background: var(--p); filter: blur(90px); }
+  .bg::before { width: 70vmax; height: 70vmax; top: -38vmax; left: -22vmax; opacity: {{ '.22' if light else '.32' }}; }
+  .bg::after  { width: 55vmax; height: 55vmax; bottom: -34vmax; right: -20vmax; opacity: {{ '.14' if light else '.2' }}; }
+  .grid { position: absolute; inset: 0; opacity: {{ '.5' if light else '.35' }};
+    background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 40px 40px; -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 10%, transparent 70%);
+    mask-image: radial-gradient(ellipse at 50% 30%, #000 10%, transparent 70%); }
+  {% endif %}
+
+  /* ---------- layout ---------- */
+  .shell { width: 100%; max-width: 460px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; display: grid; gap: 20px; align-content: center;
+    padding: max(28px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "hero" "panel" "plans" "foot"; }
+  .hero { grid-area: hero; text-align: center; }
+  .panel { grid-area: panel; } .plans-wrap { grid-area: plans; } .foot { grid-area: foot; }
+  .layout-split .shell { max-width: 1080px; }
+  @media (min-width: 960px) {
+    .layout-split .shell { grid-template-columns: minmax(0, 1fr) 440px; column-gap: 64px; row-gap: 28px; align-content: center;
+      grid-template-areas: "hero panel" "plans panel" "foot foot"; padding: 56px 40px; }
+    .layout-split .hero { text-align: left; align-self: end; }
+    .layout-split .mark, .layout-split .logo { margin-left: 0; }
+    .layout-split .hero h1 { font-size: 2.6rem; }
+    .layout-split .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .layout-split .panel { align-self: center; }
+  }
+
+  /* ---------- hero ---------- */
+  .logo { display: block; max-height: 64px; max-width: 70%; margin: 0 auto 18px; object-fit: contain; }
+  .mark { position: relative; width: 64px; height: 64px; margin: 0 auto 20px; border-radius: 20px; display: grid; place-items: center;
+    background: var(--p); color: var(--on-p); font-size: 30px; box-shadow: 0 14px 34px rgba(0,0,0,.25); }
+  .mark::before, .mark::after { content: ""; position: absolute; inset: -6px; border-radius: 26px; border: 2px solid var(--p); opacity: 0;
+    animation: ring 3.2s var(--ease) infinite; }
+  .mark::after { animation-delay: 1.6s; }
+  @keyframes ring { 0% { transform: scale(.9); opacity: .55; } 100% { transform: scale(1.45); opacity: 0; } }
+  .place { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+    padding: 5px 11px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); margin-bottom: 14px; }
+  .hero h1 { font-size: clamp(1.6rem, 6vw, 2rem); font-weight: 750; letter-spacing: -.025em; line-height: 1.15; text-wrap: balance; }
+  .hero .sub { margin-top: 8px; font-size: 1rem; text-wrap: pretty; }
+  .ann { display: flex; gap: 10px; align-items: flex-start; text-align: left; margin-top: 18px; padding: 12px 14px; border-radius: 14px; font-size: .92rem;
+    background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--p); }
+  .ann svg { color: var(--p); margin-top: 2px; }
+
+  /* ---------- panel (sign-in card) ---------- */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); }
+  .layout-minimal .panel.card { background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .panel { padding: 26px 22px 22px; }
+  @media (min-width: 480px) { .panel { padding: 30px 28px 24px; } }
+  .panel h2 { font-size: 1.2rem; font-weight: 700; letter-spacing: -.01em; }
+  .panel .lead { font-size: .92rem; margin-top: 2px; margin-bottom: 20px; }
+  .alert { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; font-size: .9rem; margin-bottom: 18px;
+    background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.45); color: var(--danger); }
+  .alert svg { margin-top: 2px; }
+
+  .field { margin-bottom: 16px; }
+  .field > label:not(.terms) { display: block; font-size: .84rem; font-weight: 600; margin-bottom: 7px; }
+  .control { position: relative; display: flex; align-items: center; }
+  .control > svg { position: absolute; left: 15px; font-size: 1.1rem; opacity: .55; pointer-events: none; }
+  .input { width: 100%; min-height: 54px; padding: 14px 52px 14px 46px; border-radius: 14px; border: 1.5px solid var(--field-line);
+    background: var(--field); color: var(--fg); font-size: 1.05rem; outline: none; -webkit-appearance: none; appearance: none;
+    transition: border-color .15s, box-shadow .15s, background .15s; }
+  .input::placeholder { color: var(--fg); opacity: .38; }
+  .input:focus { border-color: var(--p); box-shadow: 0 0 0 4px var(--ring); }
+  .input.code { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.3rem; font-weight: 700; letter-spacing: .2em; }
+  .input.upper { text-transform: uppercase; }
+  .input.code::placeholder { letter-spacing: .12em; font-weight: 500; }
+  .field.invalid .input { border-color: var(--danger); }
+  .field.invalid .input:focus { box-shadow: 0 0 0 4px rgba(239,68,68,.25); }
+  .icon-btn { position: absolute; right: 6px; width: 42px; height: 42px; border: 0; border-radius: 10px; background: transparent; cursor: pointer;
+    display: grid; place-items: center; font-size: 1.1rem; opacity: .6; transition: opacity .15s, background .15s; }
+  .icon-btn:hover { opacity: 1; background: var(--surface-2); }
+  .icon-btn:focus-visible { opacity: 1; outline: 2px solid var(--p); outline-offset: 1px; }
+  .icon-btn[hidden] { display: none; }
+  .err-msg { display: flex; gap: 6px; align-items: center; color: var(--danger); font-size: .84rem; font-weight: 500; margin-top: 7px; }
+  .err-msg[hidden] { display: none; }
+
+  .terms { display: flex; gap: 11px; align-items: flex-start; font-size: .88rem; line-height: 1.45; margin: 4px 0 2px; cursor: pointer; }
+  .terms input { width: 20px; height: 20px; margin-top: 1px; flex: none; accent-color: var(--p); cursor: pointer; }
+  .terms .muted { display: block; font-size: .82rem; margin-top: 2px; }
+  .privacy { margin-top: 14px; font-size: .84rem; text-align: center; }
+  .privacy a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; text-underline-offset: 3px; }
+  .privacy a:focus-visible { outline: 2px solid var(--p); outline-offset: 2px; border-radius: 6px; }
+
+  .btn { position: relative; width: 100%; min-height: 54px; margin-top: 20px; padding: 14px 18px; border: 0; border-radius: 14px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px; font-size: 1.05rem; font-weight: 700; letter-spacing: .01em;
+    background: var(--p); color: var(--on-p); box-shadow: 0 12px 28px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.18);
+    transition: transform .12s var(--ease), filter .2s, box-shadow .2s; }
+  .btn:hover { filter: brightness(1.07); }
+  .btn:active { transform: translateY(1px) scale(.99); }
+  .btn:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+  .btn[disabled] { opacity: .55; cursor: not-allowed; filter: none; }
+  .btn .spin { display: none; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent;
+    animation: spin .7s linear infinite; }
+  .btn.busy .spin { display: inline-block; } .btn.busy .arrow { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .warn { font-size: .84rem; margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: rgba(245,158,11,.14); border: 1px solid rgba(245,158,11,.5); }
+
+  /* balance checker */
+  .check { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 6px; }
+  .check summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; font-weight: 600; font-size: .95rem; }
+  .check summary::-webkit-details-marker { display: none; }
+  .check summary .chev { margin-left: auto; opacity: .6; transition: transform .2s var(--ease); }
+  .check[open] summary .chev { transform: rotate(180deg); }
+  .check summary:focus-visible { outline: 2px solid var(--p); outline-offset: 2px; border-radius: 8px; }
+  .chk { display: flex; gap: 8px; padding-bottom: 4px; }
+  .chk .input { min-height: 48px; padding: 10px 14px; font-size: 1rem; letter-spacing: .08em; }
+  .chk .btn { width: auto; min-height: 48px; margin: 0; padding: 0 20px; font-size: .95rem; box-shadow: none; flex: none; }
+  .result { margin-top: 12px; }
+  .result:empty { display: none; }
+  .result .msg { font-size: .9rem; color: var(--danger); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { padding: 11px 13px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); min-width: 0; }
+  .stat.wide { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .stat span { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; opacity: .65; }
+  .stat b { display: block; font-size: 1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill.active { color: #16a34a; background: rgba(34,197,94,.15); } .pill.unused { color: #0284c7; background: rgba(14,165,233,.15); }
+  .pill.expired { color: #b45309; background: rgba(245,158,11,.16); } .pill.disabled { color: #dc2626; background: rgba(239,68,68,.14); }
+  .theme-dark .pill.active { color: #4ade80; } .theme-dark .pill.unused { color: #38bdf8; } .theme-dark .pill.expired { color: #fbbf24; } .theme-dark .pill.disabled { color: #f87171; }
+
+  /* ---------- plans ---------- */
+  .section-h { display: flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; opacity: .75; margin: 4px 2px 12px; }
+  .plans { display: grid; gap: 10px; }
+  .plan { position: relative; overflow: hidden; padding: 16px 16px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+  .plan::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--c); }
+  .plan-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .plan.featured { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 14px 30px rgba(0,0,0,.18); }
+  .tag { display: inline-block; margin-bottom: 8px; padding: 3px 9px; border-radius: 999px; font-size: .7rem; font-weight: 800;
+    letter-spacing: .06em; text-transform: uppercase; background: var(--c); color: var(--on-c); }
+  .plan h3 { font-size: 1rem; font-weight: 700; line-height: 1.3; }
+  .price { text-align: right; white-space: nowrap; font-weight: 800; font-size: 1.35rem; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .price small { font-size: .7rem; font-weight: 700; letter-spacing: .04em; opacity: .7; margin-right: 3px; }
+  .speed { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; font-size: .9rem; font-weight: 600; }
+  .speed svg { color: var(--c); align-self: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; list-style: none; }
+  .chips li { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; font-size: .76rem; font-weight: 500;
+    background: var(--surface-2); border: 1px solid var(--line); }
+  .plan .desc { font-size: .84rem; margin-top: 10px; }
+
+  /* ---------- footer ---------- */
+  .foot { display: grid; gap: 14px; justify-items: center; text-align: center; font-size: .88rem; }
+  .help { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+  .help a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 8px 14px; border-radius: 999px; text-decoration: none;
+    font-weight: 600; background: var(--surface); border: 1px solid var(--line); transition: border-color .15s; }
+  .help a:hover { border-color: var(--p); }
+  .help a:focus-visible { outline: 2px solid var(--p); outline-offset: 2px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+  {{ t.custom_css | safe }}
+</style>
+</head>
+<body class="layout-{{ t.layout }} {{ 'theme-light' if light else 'theme-dark' }}">
+{% if hosted %}
+$(if chap-id)
+<form name="sendin" action="$(link-login-only)" method="post" style="display:none">
+  <input type="hidden" name="username"><input type="hidden" name="password">
+  <input type="hidden" name="dst" value="$(link-orig)"><input type="hidden" name="popup" value="true">
+</form>
+<script src="/md5.js"></script>
+<script>
+function doLogin() {
+  var f = document.login;
+  document.sendin.username.value = f.username.value;
+  document.sendin.password.value = hexMD5('$(chap-id)' + f.password.value + '$(chap-challenge)');
+  document.sendin.submit();
+  return false;
+}
+</script>
+$(endif)
+{% endif %}
+<div class="bg" aria-hidden="true">{% if not t.background_url %}<div class="grid"></div>{% endif %}</div>
+
+<main class="shell">
+  <header class="hero">
+    {% if t.logo_url %}<img class="logo" src="{{ t.logo_url }}" alt="{{ t.title }}">
+    {% else %}<div class="mark" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></svg></div>{% endif %}
+    {% if site and site.location %}<div class="place"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>{{ site.location }}</div>{% endif %}
+    <h1>{{ t.title }}</h1>
+    {% if t.subtitle %}<p class="sub muted">{{ t.subtitle }}</p>{% endif %}
+    {% if t.announcement %}<div class="ann" role="note"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg><span>{{ t.announcement }}</span></div>{% endif %}
+  </header>
+
+  <section class="panel card" aria-labelledby="signinTitle">
+    <h2 id="signinTitle">{{ L.signin }}</h2>
+    <p class="lead muted">{{ L.hint_voucher if voucher else L.hint_user }}</p>
+    {% if hosted %}$(if error)<div class="alert" role="alert"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><span>$(error)</span></div>$(endif){% elif error %}<div class="alert" role="alert"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><span>{{ error }}</span></div>{% endif %}
+
+    <form name="login" method="post" autocomplete="off" novalidate onsubmit="return mvSubmit()"
+      action="{% if hosted %}$(link-login-only){% else %}{{ link_login or '#' }}{% endif %}">
+      <input type="hidden" name="dst" value="{% if hosted %}$(link-orig){% else %}{{ link_orig }}{% endif %}">
+      <input type="hidden" name="popup" value="true">
+
+      <div class="field" id="f-code">
+        <label for="code">{{ L.code if voucher else L.user }}</label>
+        <div class="control">
+          {% if voucher %}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a3 3 0 0 0 0 6v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3a3 3 0 0 1 0-6V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"/><path d="M13 5v2M13 11v2M13 17v2"/></svg>
+          {% else %}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>{% endif %}
+          <input class="input{% if voucher %} code{% if not mixed %} upper{% endif %}{% endif %}" id="code" name="username" required
+            autocapitalize="{{ 'characters' if voucher and not mixed else 'none' }}" autocorrect="off" spellcheck="false" enterkeyhint="go"
+            {% if voucher %}inputmode="{{ 'numeric' if s.voucher_charset == 'numeric' else 'text' }}" placeholder="{{ '0000 0000' if s.voucher_charset == 'numeric' else 'ABCD 1234' }}"{% else %}autocomplete="username"{% endif %}
+            aria-describedby="code-err" value="{% if hosted %}$(username){% endif %}">
+          <button type="button" class="icon-btn" id="clearCode" aria-label="{{ L.clear }}" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+        </div>
+        <p class="err-msg" id="code-err" hidden></p>
+      </div>
+
+      {% if single %}<input type="hidden" name="password" id="pw">
+      {% else %}
+      <div class="field" id="f-pw">
+        <label for="pw">{{ L.pin if voucher else L.pass }}</label>
+        <div class="control">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <input class="input" type="password" id="pw" name="password" required autocomplete="{{ 'off' if voucher else 'current-password' }}"
+            {% if voucher and s.voucher_charset == 'numeric' %}inputmode="numeric"{% endif %} enterkeyhint="go" aria-describedby="pw-err">
+          <button type="button" class="icon-btn" id="togglePw" aria-label="{{ L.show }}" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+        <p class="err-msg" id="pw-err" hidden></p>
+      </div>
+      {% endif %}
+
+      {% if t.require_terms %}
+      <div class="field" id="f-terms">
+        <label class="terms"><input type="checkbox" id="terms" required aria-describedby="terms-err">
+          <span>{{ L.terms }}{% if t.terms_text %}<span class="muted">{{ t.terms_text }}</span>{% endif %}</span></label>
+        <p class="err-msg" id="terms-err" hidden></p>
+      </div>
+      {% endif %}
+
+      <button class="btn" id="go" type="submit" {% if not hosted and not link_login %}disabled{% endif %}>
+        <span class="spin" aria-hidden="true"></span><span class="lbl">{{ L.connect }}</span>
+        <svg class="i arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+      {% if not hosted and not link_login %}<p class="warn">{{ L.preview }}</p>{% endif %}
+    </form>
+    {% if t.privacy_url %}<p class="privacy"><a href="{{ t.privacy_url }}">{{ L.privacy }}</a></p>{% endif %}
+
+    {% if checker %}
+    <details class="check" id="check">
+      <summary><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>{{ L.check }}
+        <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <form class="chk" onsubmit="mvCheck(); return false;" novalidate>
+        <label class="sr" for="sc">{{ L.code }}</label>
+        <input class="input code{% if not mixed %} upper{% endif %}" id="sc" placeholder="{{ L.code }}" autocomplete="off" autocorrect="off" spellcheck="false"
+          {% if s.voucher_charset == 'numeric' %}inputmode="numeric"{% endif %} enterkeyhint="search">
+        <button class="btn" type="submit" id="scBtn"><span class="spin" aria-hidden="true"></span><span class="lbl">{{ L.checkbtn }}</span></button>
+      </form>
+      <div class="result" id="st" aria-live="polite"></div>
+    </details>
+    {% endif %}
+  </section>
+
+  {% if t.show_plans and plans %}
+  <section class="plans-wrap" aria-labelledby="plansTitle">
+    <h2 class="section-h" id="plansTitle"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><path d="M7 7h.01"/></svg>{{ L.plans }}</h2>
+    <div class="plans">
+      {% for p in plans %}
+      <article class="plan{% if p.badge %} featured{% endif %}" style="--c: {{ p.color }}; --on-c: {{ p.color|on_color }}">
+        {% if p.badge %}<span class="tag">{{ p.badge }}</span>{% endif %}
+        <div class="plan-h">
+          <h3>{{ p.name }}</h3>
+          <div class="price"><small>{{ s.currency }}</small>{{ '%g'|format(p.price) }}</div>
+        </div>
+        <div class="speed"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg><span><span class="sr">{{ L.down }} </span>{{ p.download_kbps|speed }}</span>
+          <span class="muted" style="font-weight:500">· <span class="sr">{{ L.up }} </span>↑ {{ p.upload_kbps|speed }}</span></div>
+        <ul class="chips">
+          {% if p.validity_hours %}<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>{{ p.validity_hours }}h {{ L.validity }}</li>{% endif %}
+          {% if p.time_limit_minutes %}<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>{{ p.time_limit_minutes|minutes }} {{ L.online }}</li>{% endif %}
+          <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>{% if p.data_limit_mb %}{{ (p.data_limit_mb * 1048576)|bytes }} {{ L.data }}{% else %}{{ L.unl_data }}{% endif %}</li>
+          {% if p.shared_users > 1 %}<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>{{ p.shared_users }} {{ L.devices }}</li>{% endif %}
+        </ul>
+        {% if p.description %}<p class="desc muted">{{ p.description }}</p>{% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if t.support_phone or t.support_whatsapp or t.custom_footer_html %}
+  <footer class="foot">
+    {% if t.support_phone or t.support_whatsapp %}
+    <div class="help"><span class="muted">{{ L.help }}</span>
+      {% if t.support_phone %}<a href="tel:{{ t.support_phone }}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>{{ t.support_phone }}</a>{% endif %}
+      {% if t.support_whatsapp %}<a href="https://wa.me/{{ t.support_whatsapp }}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>WhatsApp</a>{% endif %}
+    </div>
+    {% endif %}
+    {{ t.custom_footer_html | safe }}
+  </footer>
+  {% endif %}
+</main>
+
+<script>
+/* ES5 on purpose: captive-portal web views on older phones are not always up to date. */
+var MVL = { req_code: {{ (L.req_code if voucher else L.req_user)|tojson }}, req_pw: {{ (L.req_pin if voucher else L.req_pass)|tojson }},
+  req_terms: {{ L.req_terms|tojson }}, connecting: {{ L.connecting|tojson }}, show: {{ L.show|tojson }}, hide: {{ L.hide|tojson }} };
+var mvBusy = false;
+{% if hosted %}var MV_MAC = '$(mac)', MV_IP = '$(ip)', MV_CHAP = $(if chap-id)true$(else)false$(endif);
+{% else %}var MV_MAC = {{ (mac or '')|tojson }}, MV_IP = {{ (ip or '')|tojson }}, MV_CHAP = false;{% endif %}
+var MV_CONSENT = {{ consent_url|tojson }};
+/* Sign in: CHAP hashes the password first (router-hosted page), otherwise a plain form post. */
+function mvGo() {
+  {% if hosted %}if (MV_CHAP) { doLogin(); return; }{% endif %}
+  document.login.submit();
+}
+/* Record the terms acceptance, then sign in - whatever happens, within 2.5 s. */
+function mvConsent(user, done) {
+  var fired = false;
+  function fin() { if (!fired) { fired = true; done(); } }
+  try {
+    var x = new XMLHttpRequest();
+    x.open('POST', MV_CONSENT);
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.onload = fin; x.onerror = fin;
+    x.send(JSON.stringify({ mac: MV_MAC, ip: MV_IP, username: user, terms_version: {{ (t.terms_version or '')|tojson }},
+                            language: {{ (t.language or '')|tojson }} }));
+  } catch (e) { fin(); return; }
+  setTimeout(fin, 2500);
+}
+function byId(i) { return document.getElementById(i); }
+var ERR_ICON = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
+function fieldErr(name, msg) {
+  var f = byId('f-' + name), e = byId(name + '-err');
+  if (!f || !e) return;
+  if (msg) { f.className = 'field invalid'; e.innerHTML = ERR_ICON + '<span></span>'; e.lastChild.textContent = msg; e.hidden = false; }
+  else { f.className = 'field'; e.hidden = true; }
+  var input = f.querySelector('input'); if (input) input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+}
+function normCode(v) {
+  v = v.replace(/\s+/g, '');
+  return {% if voucher and not mixed %}v.toUpperCase(){% else %}v{% endif %};
+}
+function mvSubmit() {
+  if (mvBusy) return false;
+  var c = byId('code'), pw = byId('pw'), terms = byId('terms'), first = null;
+  {% if voucher %}c.value = normCode(c.value);{% else %}c.value = c.value.replace(/^\s+|\s+$/g, '');{% endif %}
+  fieldErr('code'); fieldErr('pw'); fieldErr('terms');
+  if (!c.value) { fieldErr('code', MVL.req_code); first = first || c; }
+  {% if not single %}if (!pw.value) { fieldErr('pw', MVL.req_pw); first = first || pw; }{% endif %}
+  if (terms && !terms.checked) { fieldErr('terms', MVL.req_terms); first = first || terms; }
+  if (first) { first.focus(); return false; }
+  {% if single %}pw.value = c.value;{% endif %}
+  mvBusy = true;
+  var b = byId('go'); b.className = 'btn busy'; b.setAttribute('aria-busy', 'true'); b.querySelector('.lbl').textContent = MVL.connecting;
+  setTimeout(function () { mvBusy = false; b.className = 'btn'; b.removeAttribute('aria-busy'); b.querySelector('.lbl').textContent = {{ L.connect|tojson }}; }, 15000);
+  if (MV_CONSENT && terms) { mvConsent(c.value, mvGo); return false; }
+  if (MV_CHAP) { mvGo(); return false; }
+  return true;
+}
+(function () {
+  var c = byId('code'), clr = byId('clearCode'), tg = byId('togglePw'), pw = byId('pw'), terms = byId('terms');
+  function sync() { clr.hidden = !c.value; }
+  c.oninput = function () { sync(); if (c.value) fieldErr('code'); };
+  clr.onclick = function () { c.value = ''; sync(); c.focus(); };
+  sync();
+  if (tg) tg.onclick = function () {
+    var show = pw.type === 'password'; pw.type = show ? 'text' : 'password';
+    tg.setAttribute('aria-pressed', show ? 'true' : 'false'); tg.setAttribute('aria-label', show ? MVL.hide : MVL.show);
+    tg.style.opacity = show ? '1' : '';
+  };
+  if (pw && !{{ 'true' if single else 'false' }}) pw.oninput = function () { if (pw.value) fieldErr('pw'); };
+  if (terms) terms.onchange = function () { if (terms.checked) fieldErr('terms'); };
+  if (!c.value && window.innerWidth > 600 && !{{ 'true' if (not hosted and not link_login) else 'false' }}) { try { c.focus(); } catch (e) {} }
+})();
+{% if checker %}
+var ST = { unused: {{ L.unused|tojson }}, active: {{ L.active|tojson }}, expired: {{ L.expired|tojson }}, disabled: {{ L.disabled|tojson }} };
+function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (ch) { return '&#' + ch.charCodeAt(0) + ';'; }); }
+function fmt(s) {
+  if (s === null || s === undefined) return {{ L.unlimited|tojson }};
+  var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + 'd ' : '') + (d || h ? h + 'h ' : '') + m + 'm';
+}
+function stat(label, value, wide) { return '<div class="stat' + (wide ? ' wide' : '') + '"><div><span>' + label + '</span><b>' + value + '</b></div></div>'; }
+function mvCheck() {
+  var input = byId('sc'), st = byId('st'), btn = byId('scBtn'), code = normCode(input.value);
+  input.value = code;
+  if (!code) { input.focus(); return; }
+  btn.className = 'btn busy'; btn.disabled = true;
+  var x = new XMLHttpRequest();
+  x.open('POST', '{{ api_base }}/api/v1/public/{{ site.slug }}/voucher-status');
+  x.setRequestHeader('Content-Type', 'application/json');
+  x.onload = function () {
+    btn.className = 'btn'; btn.disabled = false;
+    var d = {}; try { d = JSON.parse(x.responseText); } catch (e) {}
+    if (x.status === 404) { st.innerHTML = '<p class="msg">{{ L.notfound|e }}</p>'; return; }
+    if (x.status !== 200) { st.innerHTML = '<p class="msg">' + esc(d.detail || {{ L.neterr|tojson }}) + '</p>'; return; }
+    st.innerHTML = '<div class="stats">' +
+      '<div class="stat wide"><div><span>{{ L.st_plan|e }}</span><b>' + esc(d.plan) + '</b></div><span class="pill ' + esc(d.status) + '">' + esc(ST[d.status] || d.status) + '</span></div>' +
+      stat({{ L.st_time|tojson }}, esc(fmt(d.validity_seconds_left))) +
+      (d.online_seconds_left !== null ? stat({{ L.st_online|tojson }}, esc(fmt(d.online_seconds_left))) : stat({{ L.st_used|tojson }}, esc(d.used))) +
+      stat({{ L.st_data|tojson }}, esc(d.data_left), d.online_seconds_left === null) +
+      (d.online_seconds_left !== null ? stat({{ L.st_used|tojson }}, esc(d.used)) : '') + '</div>';
+  };
+  x.onerror = function () { btn.className = 'btn'; btn.disabled = false; st.innerHTML = '<p class="msg">{{ L.neterr|e }}</p>'; };
+  x.send(JSON.stringify({ code: code, mac: MV_MAC }));
+}
+{% endif %}
+</script>
+</body>
+</html>

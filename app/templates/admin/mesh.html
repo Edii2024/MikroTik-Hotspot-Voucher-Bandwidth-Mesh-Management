@@ -1,0 +1,69 @@
+{% extends "admin/base.html" %}
+{% block actions %}
+<select class="form-control form-control-sm d-inline-block" style="width:220px" id="site"></select>
+<button class="btn btn-sm btn-primary" id="reload"><i class="fas fa-sync"></i> Scan</button>
+<div class="custom-control custom-switch d-inline-block ml-2"><input type="checkbox" class="custom-control-input" id="auto"><label class="custom-control-label" for="auto">Auto 30s</label></div>
+{% endblock %}
+{% block content %}
+<div class="row">
+  <div class="col-lg-8"><div class="card card-outline card-primary">
+    <div class="card-header"><h3 class="card-title"><i class="fas fa-project-diagram mr-1"></i> Topology</h3>
+      <div class="card-tools small"><span class="badge badge-primary">gateway</span> <span class="badge badge-info">node</span> <span class="badge badge-danger">offline</span> <span class="badge badge-light">discovered</span></div></div>
+    <div class="card-body p-2"><div id="mesh-graph"></div></div></div></div>
+  <div class="col-lg-4"><div class="card"><div class="card-header"><h3 class="card-title" id="nodeTitle">Click a node</h3></div>
+    <div class="card-body small" id="nodeInfo"><p class="text-muted">Neighbours come from MikroTik Neighbor Discovery; wireless links from the
+    wireless / wifi registration tables (signal, rates). Enable neighbour discovery on mesh interfaces for a complete map.</p></div></div></div>
+</div>
+<div class="card"><div class="card-header"><h3 class="card-title"><i class="fas fa-broadcast-tower mr-1"></i> Wireless links</h3></div>
+  <div class="card-body p-0 table-responsive" id="links"></div></div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<script>
+let net, data, timer;
+const color = n => n.status === 'offline' ? '#ef4444' : n.role === 'gateway' || n.role === 'standalone' ? '#16a34a' : n.role === 'node' ? '#0284c7' : '#94a3b8';
+function sig(s) { const v = parseInt(s); if (isNaN(v)) return MV.esc(s); const c = v > -65 ? 'success' : v > -75 ? 'warning' : 'danger'; return `<span class="badge badge-${c}">${v} dBm</span>`; }
+async function scan() {
+  const sid = $('#site').val(); if (!sid) return;
+  try {
+    data = await MV.api('GET', `/api/v1/sites/${sid}/mesh`);
+    const nodes = data.nodes.map(n => ({ id: n.id, label: `${n.label}${n.cpu !== undefined ? '\nCPU ' + n.cpu + '%' : ''}`,
+      shape: n.role === 'external' ? 'dot' : 'box', color: { background: color(n), border: 'rgba(0,0,0,.15)' }, shapeProperties: { borderRadius: 8 },
+      font: { color: n.role === 'external' ? MV.cssVar('--fg') : '#fff', face: 'Fira Sans', multi: true },
+      size: 12, margin: 10 }));
+    const edges = data.edges.map(e => ({ from: e.from, to: e.to, label: e.interface, color: MV.cssVar('--fg-subtle'),
+      font: { size: 10, align: 'middle', color: MV.cssVar('--fg-muted'), strokeColor: MV.cssVar('--surface-2'), strokeWidth: 3 } }));
+    if (net) net.destroy();
+    net = new vis.Network(document.getElementById('mesh-graph'), { nodes, edges }, { physics: { stabilization: true, barnesHut: { springLength: 160 } }, interaction: { hover: true } });
+    net.on('click', p => p.nodes.length && show(p.nodes[0]));
+    const rows = [];
+    data.nodes.forEach(n => (n.links || []).forEach(l => rows.push({ router: n.label, ...l })));
+    $('#links').html(`<table class="table table-sm mb-0"><thead><tr><th>Router</th><th>Interface</th><th>Peer MAC</th><th>Signal</th><th>TX/RX rate</th><th>Uptime</th></tr></thead><tbody>` +
+      (rows.map(l => `<tr><td>${MV.esc(l.router)}</td><td>${MV.esc(l.interface)}</td><td><code>${MV.esc(l.mac)}</code></td><td>${sig(l.signal)}</td><td>${MV.esc(l.tx_rate)} / ${MV.esc(l.rx_rate)}</td><td>${MV.esc(l.uptime)}</td></tr>`).join('')
+      || '<tr><td colspan="6" class="text-muted text-center py-3">No wireless registrations reported</td></tr>') + '</tbody></table>');
+  } catch (e) { MV.fail(e); }
+}
+function show(id) {
+  const n = data.nodes.find(x => x.id === id); if (!n) return;
+  $('#nodeTitle').html(`${MV.esc(n.label)} ${MV.badge(n.role)} ${MV.badge(n.status)}`);
+  $('#nodeInfo').html(`<dl class="row mb-0">
+    ${n.host ? `<dt class="col-5">Host</dt><dd class="col-7">${MV.esc(n.host)}</dd>` : ''}
+    ${n.model ? `<dt class="col-5">Model</dt><dd class="col-7">${MV.esc(n.model)}</dd>` : ''}
+    ${n.identity ? `<dt class="col-5">Identity</dt><dd class="col-7">${MV.esc(n.identity)}</dd>` : ''}
+    ${n.cpu !== undefined ? `<dt class="col-5">CPU</dt><dd class="col-7">${n.cpu}%</dd>` : ''}
+    ${n.board ? `<dt class="col-5">Board</dt><dd class="col-7">${MV.esc(n.board)}</dd>` : ''}
+    ${n.error ? `<dt class="col-5">Error</dt><dd class="col-7 text-danger">${MV.esc(n.error)}</dd>` : ''}
+    <dt class="col-5">Neighbours</dt><dd class="col-7">${(n.neighbors || []).map(x => MV.esc(x.identity || x.address) + ' <small class="text-muted">(' + MV.esc(x.interface) + ')</small>').join('<br>') || '-'}</dd></dl>`);
+}
+$('#reload').on('click', scan);
+$('#site').on('change', scan);
+$('#auto').on('change', function () { clearInterval(timer); if (this.checked) timer = setInterval(scan, 30000); });
+$(document).on('mv:theme', () => { if (net) scan(); });
+$(document).on('mv:ready', async () => {
+  const sites = await MV.sites();
+  MV.fillSelect('#site', sites, 'name', 'id');
+  const want = new URLSearchParams(location.search).get('site'); if (want) $('#site').val(want);
+  scan();
+});
+</script>
+{% endblock %}

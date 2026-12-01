@@ -1,0 +1,214 @@
+{% extends "admin/base.html" %}
+{% block actions %}
+<button class="btn btn-sm btn-success" id="addSite" data-role="admin"><i class="fas fa-map-marker-alt"></i> New site</button>
+<button class="btn btn-sm btn-default" id="discoverBtn" data-role="admin"><i class="fas fa-satellite-dish"></i> Discover devices</button>
+<button class="btn btn-sm btn-primary" id="addRouter" data-role="admin"><i class="fas fa-plus"></i> Add router</button>
+{% endblock %}
+{% block content %}
+<div class="card d-none" id="discoverCard">
+  <div class="card-header d-flex align-items-center flex-wrap" style="gap:.5rem">
+    <h3 class="card-title"><i class="fas fa-satellite-dish"></i> MikroTik devices nearby</h3>
+    <small class="text-muted" id="discoverInfo"></small>
+    <button type="button" class="close ml-auto" id="discoverClose" aria-label="Close discovery">&times;</button>
+  </div>
+  <div class="card-body pb-2">
+    <div class="form-row align-items-center">
+      <div class="col-md-3 mb-2"><select class="form-control form-control-sm" id="dSite" aria-label="Scan through routers of"></select></div>
+      <div class="col-auto mb-2"><div class="custom-control custom-switch">
+        <input type="checkbox" class="custom-control-input" id="dLocal" checked><label class="custom-control-label" for="dLocal">This server's network (MNDP)</label></div></div>
+      <div class="col-auto mb-2"><div class="custom-control custom-switch">
+        <input type="checkbox" class="custom-control-input" id="dRouters" checked><label class="custom-control-label" for="dRouters">Through added routers</label></div></div>
+      <div class="col-auto mb-2"><div class="custom-control custom-switch">
+        <input type="checkbox" class="custom-control-input" id="dHideAdded"><label class="custom-control-label" for="dHideAdded">Hide added</label></div></div>
+      <div class="col-auto mb-2 ml-md-auto"><button class="btn btn-sm btn-primary" id="dScan"><i class="fas fa-search"></i> Scan again</button></div>
+    </div>
+    <div id="discoverNotes"></div>
+  </div>
+  <div class="card-body p-0 table-responsive" id="discoverTable"></div>
+</div>
+
+<div class="card card-outline card-success">
+  <div class="card-header"><h3 class="card-title"><i class="fas fa-map-marked-alt mr-1"></i> Sites (mesh networks)</h3></div>
+  <div class="card-body p-0 table-responsive" id="siteTable"></div>
+</div>
+<div class="card card-outline card-primary">
+  <div class="card-header"><h3 class="card-title"><i class="fas fa-server mr-1"></i> Routers</h3>
+    <div class="card-tools"><small class="text-muted">Gateways/standalone run the hotspot and receive vouchers · Nodes are monitored mesh members</small></div></div>
+  <div class="card-body p-0 table-responsive" id="routerTable"></div>
+</div>
+<div class="callout callout-warning small">
+  <b>Router preparation:</b> <code>/ip service enable api</code> (or <code>api-ssl</code> on 8729), then create a dedicated user:
+  <code>/user group add name=mv policy=read,write,api,test,policy,sensitive</code> ·
+  <code>/user add name=meshvoucher group=mv password=STRONG address=&lt;this-server-ip&gt;</code>.
+  Restrict API access to this server's IP in <code>/ip service set api address=…</code>.
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let siteCrud, routerCrud, sitesById = {};
+const siteFields = [
+  { key: 'name', label: 'Site name', required: true, col: 6 },
+  { key: 'slug', label: 'Slug (portal URL)', required: true, col: 6, placeholder: 'market-mesh', help: 'lowercase, digits, dashes · /portal/<slug>' },
+  { key: 'location', label: 'Location', col: 6 },
+  { key: 'lan_subnet', label: 'Hotspot LAN subnet', col: 3, default: '10.5.50.0/24' },
+  { key: 'hotspot_server', label: 'Hotspot server name', col: 3, default: 'all' },
+  { key: 'total_download_kbps', label: 'WAN download (kbps)', type: 'number', min: 0, col: 6, default: 0 },
+  { key: 'total_upload_kbps', label: 'WAN upload (kbps)', type: 'number', min: 0, col: 6, default: 0 },
+  { type: 'section', key: '_prot', label: 'Protection' },
+  { key: 'security_monitoring', label: 'Detect abnormalities & attacks', type: 'checkbox', col: 6, default: true,
+    help: 'WiFi sharing, cloned MACs, floods, port scans, voucher guessing, router login attacks' },
+  { key: 'anti_tether', label: 'Block WiFi sharing (tethering)', type: 'checkbox', col: 6, default: false,
+    help: 'Phones can\'t re-share the connection. Only if mesh nodes bridge (not route) client traffic.' },
+  { type: 'section', key: '_cp', label: 'Captive portal standards' },
+  { key: 'hotspot_login_url', label: 'Router login URL', col: 6, placeholder: 'https://wifi.example.com/login',
+    help: 'The hotspot login address. Used when the portal is opened directly and as the RFC 8908 portal link. Use https.' },
+  { key: 'capport_enabled', label: 'Announce Captive Portal API (DHCP option 114)', type: 'checkbox', col: 6, default: false,
+    help: 'RFC 8910/8908: phones open the portal and show time left without interception. Needs an https Public URL.' },
+  { key: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
+];
+const routerFields = (row) => [
+  { key: 'site_id', label: 'Site', type: 'select', numeric: true, required: true, col: 6, options: Object.values(sitesById).map(s => [s.id, s.name]) },
+  { key: 'name', label: 'Router name', required: true, col: 6, placeholder: 'GW-Main / Node-North' },
+  { key: 'role', label: 'Mesh role', type: 'select', col: 4, default: 'gateway', options: [['gateway', 'Gateway (hotspot + internet)'], ['node', 'Mesh node (monitor only)'], ['standalone', 'Standalone hotspot']] },
+  { key: 'host', label: 'Host / IP', required: true, col: 5, placeholder: '192.168.88.1 or vpn IP' },
+  { key: 'port', label: 'API port', type: 'number', col: 3, default: 8728 },
+  { key: 'username', label: 'API username', required: true, col: 4 },
+  { key: 'password', label: row ? 'API password (blank = keep)' : 'API password', type: 'password', required: !row, col: 4 },
+  { key: 'use_ssl', label: 'Use API-SSL (8729)', type: 'checkbox', col: 4 },
+  { key: 'mac_address', label: 'MAC address (optional)', col: 6, placeholder: 'AA:BB:CC:DD:EE:FF', help: 'Filled by discovery; lets the panel recognise this device' },
+  { key: 'hotspot_enabled', label: 'Hotspot enabled (receives vouchers)', type: 'checkbox', col: 3, default: true },
+  { key: 'is_active', label: 'Active', type: 'checkbox', col: 3, default: true },
+];
+
+/* ---------- discovery of MikroTik devices not added yet ---------- */
+let lastScan = null, routerRows = [];
+const SRC = { local: ['This server', 'info'], neighbor: ['Neighbour', 'primary'], arp: ['MAC vendor', 'secondary'] };
+function renderDiscovery() {
+  if (!lastScan) return;
+  const hide = $('#dHideAdded').is(':checked');
+  const rows = lastScan.devices.filter(d => !(hide && d.added));
+  $('#discoverInfo').text(`· ${lastScan.devices.length} found, ${lastScan.new} not added · ${lastScan.seconds}s`);
+  const notes = [];
+  if (lastScan.local.enabled && lastScan.local.error) notes.push(`<b>This server's network:</b> ${MV.esc(lastScan.local.error)}`);
+  lastScan.routers.filter(r => !r.ok).forEach(r => notes.push(`<b>${MV.esc(r.router)}:</b> ${MV.esc(r.error)}`));
+  $('#discoverNotes').html(notes.length ? `<div class="callout callout-warning small mb-2">${notes.join('<br>')}</div>` : '');
+  $('#discoverTable').html(rows.length ? `<table class="table table-hover mb-0"><thead><tr><th>Device</th><th>MAC address</th><th>IP</th><th>Model · RouterOS</th><th>Seen by</th><th class="text-right"></th></tr></thead><tbody>` +
+    rows.map(d => `<tr class="${d.added ? 'text-muted' : ''}">
+      <td><b>${MV.esc(d.identity || 'unnamed')}</b>${d.likely ? ' <span class="badge badge-secondary" title="Only the MAC vendor says MikroTik">likely</span>' : ''}
+        ${d.uptime ? `<br><small class="text-muted">up ${MV.esc(d.uptime)}</small>` : ''}</td>
+      <td><code class="vc">${MV.esc(d.mac)}</code>${d.vendor ? '<br><small class="text-muted">MikroTik OUI</small>' : ''}</td>
+      <td>${d.ip ? MV.esc(d.ip) : '<span class="text-warning" title="No IPv4 address: connect with Winbox by MAC and give it an IP first"><i class="fas fa-exclamation-triangle"></i> no IP</span>'}</td>
+      <td><small>${MV.esc(d.board || '-')}<br>${MV.esc(d.version || '')}</small></td>
+      <td><small>${d.seen_by.map(MV.esc).join(', ')}${d.interface ? ' · ' + MV.esc(d.interface) : ''}</small><br>
+        ${d.sources.map(s => `<span class="badge badge-${(SRC[s] || ['', 'light'])[1]}">${(SRC[s] || [s])[0]}</span>`).join(' ')}</td>
+      <td class="text-right text-nowrap">${d.added
+        ? `<span class="badge badge-success" title="${MV.esc(d.added.name)}">added</span><br><small>${MV.esc(d.added.name)}</small>`
+        : `<button class="btn btn-xs btn-primary d-add" data-mac="${MV.esc(d.mac)}" ${MV.can('admin') ? '' : 'disabled'}><i class="fas fa-plus"></i> Add</button>`}</td></tr>`).join('') + '</tbody></table>'
+    : `<div class="mv-empty"><i class="fas fa-satellite-dish fa-2x d-block mb-2"></i>${lastScan.devices.length ? 'Every device found is already added.' :
+       'No MikroTik devices answered.<br><small>Check the server is on the same LAN (or add one router first), and that UDP port 5678 is allowed by the firewall.</small>'}</div>`);
+}
+async function scanDevices() {
+  const btn = $('#dScan').prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Scanning…');
+  $('#discoverTable').html('<div class="mv-empty"><i class="fas fa-spinner fa-spin fa-2x d-block mb-2"></i>Listening for MikroTik devices (about 3 seconds)…</div>');
+  try {
+    const p = new URLSearchParams({ local: $('#dLocal').is(':checked'), via_routers: $('#dRouters').is(':checked') });
+    if ($('#dSite').val()) p.set('site_id', $('#dSite').val());
+    lastScan = await MV.api('GET', '/api/v1/discovery?' + p);
+    renderDiscovery();
+  } catch (e) { MV.fail(e); $('#discoverTable').html(''); }
+  finally { btn.prop('disabled', false).html('<i class="fas fa-search"></i> Scan again'); }
+}
+function addDiscovered(d) {
+  const sites = Object.values(sitesById);
+  if (!sites.length) return MV.fail(new Error('Create a site first, then add the router to it'));
+  const siteId = Number($('#dSite').val()) || sites[0].id;
+  // first router of a site is usually the gateway; later ones are mesh nodes (editable in the form)
+  const role = routerRows.some(x => x.site_id === siteId) ? 'node' : 'gateway';
+  MV.form({ title: 'Add ' + (d.identity || d.mac), submitLabel: 'Add router', fields: routerFields(null),
+    values: { site_id: siteId, name: d.identity || ('MikroTik-' + d.mac.slice(-5).replace(':', '')), host: d.ip, mac_address: d.mac,
+              port: 8728, role, hotspot_enabled: role !== 'node', is_active: true },
+    onSubmit: async v => {
+      const r = await MV.api('POST', '/api/v1/routers', v);
+      MV.toast(r.status === 'online' ? `${r.name} added and connected` : `${r.name} added · not reachable yet: ${r.last_error || r.status}`, r.status === 'online' ? 'success' : 'warning');
+      routerCrud.load(); scanDevices();
+    } });
+}
+$('#discoverBtn').on('click', () => { $('#discoverCard').removeClass('d-none'); if (!lastScan) scanDevices(); $('#discoverCard')[0].scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+$('#discoverClose').on('click', () => $('#discoverCard').addClass('d-none'));
+$('#dScan').on('click', scanDevices);
+$('#dHideAdded').on('change', renderDiscovery);
+$(document).on('click', '.d-add', function () { addDiscovered(lastScan.devices.find(d => d.mac === $(this).data('mac'))); });
+async function download(siteId, mode) {
+  const r = await fetch(`/api/v1/portal/${siteId}/router-files.zip?mode=${mode}`, { headers: { Authorization: 'Bearer ' + MV.token() } });
+  if (!r.ok) return MV.fail(new Error('Download failed'));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `hotspot-${mode}.zip`; a.click();
+}
+$(document).on('mv:ready', async () => {
+  siteCrud = MV.crud({
+    el: '#siteTable', endpoint: '/api/v1/sites', endpointBase: '/api/v1/sites', title: 'Site', addBtn: '#addSite',
+    fields: siteFields, canDelete: true, deleteRole: 'super_admin',
+    onLoad: rows => { sitesById = {}; rows.forEach(s => sitesById[s.id] = s); routerCrud && routerCrud.load();
+      const cur = $('#dSite').val(); MV.fillSelect('#dSite', rows, 'name', 'id', 'Routers of every site'); $('#dSite').val(cur || ''); },
+    columns: [
+      { key: 'name', label: 'Site', render: (v, r) => `<b>${MV.esc(v)}</b><br><small class="text-muted">${MV.esc(r.location)}</small>` },
+      { key: 'slug', label: 'Portal', render: v => `<a href="/portal/${MV.esc(v)}?preview=1" target="_blank">/portal/${MV.esc(v)}</a>` },
+      { key: 'lan_subnet', label: 'LAN' },
+      { key: 'total_download_kbps', label: 'WAN ↓/↑', render: (v, r) => (v ? `${MV.speed(v)} / ${MV.speed(r.total_upload_kbps)}` : '<span class="text-muted">not set</span>') +
+          (r.fair_share ? '<br><span class="badge badge-success" title="Smart fair-share on">fair-share</span>' : '') },
+      { key: 'anti_tether', label: 'Protection', render: (v, r) => (r.security_monitoring ? '<span class="badge badge-info">detection</span> ' : '') +
+          (v ? '<span class="badge badge-primary">no sharing</span>' : '') || '<span class="text-muted">off</span>' },
+      { key: 'capport_enabled', label: 'Portal API', render: v => v ? '<span class="badge badge-success" title="RFC 8908 API announced by DHCP option 114">RFC 8908</span>' : '<span class="text-muted">off</span>' },
+    ],
+    actions: [
+      { label: 'Full sync', icon: 'fa-sync', text: true, btn: 'info', role: 'admin', onClick: async r => {
+        const res = await MV.api('POST', `/api/v1/sites/${r.id}/sync`);
+        MV.toast(`Pushed ${res.vouchers.pushed} vouchers, ${res.devices} device policies` + (res.vouchers.failed ? ` · ${res.vouchers.failed} failed` : ''), res.vouchers.failed ? 'warning' : 'success'); } },
+      { label: 'Fair-share', icon: 'fa-balance-scale', text: true, btn: 'warning', role: 'admin', onClick: r => MV.form({
+        title: 'Smart fair-share · ' + r.name, size: 'modal-md', submitLabel: 'Apply to gateways',
+        values: { total_download_kbps: r.total_download_kbps || 51200, total_upload_kbps: r.total_upload_kbps || 20480, nest_plans: true },
+        fields: [
+          { key: 'total_download_kbps', label: 'Real WAN download (kbps)', type: 'number', min: 1, col: 6, required: true,
+            help: 'Use ~90% of the measured speed so the queue, not the ISP, decides who gets what.' },
+          { key: 'total_upload_kbps', label: 'Real WAN upload (kbps)', type: 'number', min: 1, col: 6, required: true },
+          { key: 'nest_plans', label: 'Share leftover bandwidth (recommended)', type: 'checkbox', col: 12,
+            help: 'Nobody reserves what they don\'t use. A full link is split evenly between active users; a quiet link lets anyone reach their plan speed.' },
+          { type: 'section', key: '_o', label: 'Devices without a plan (bypassed, unknown)' },
+          { key: 'per_user_download_kbps', label: 'Cap per device ↓ (0 = equal share)', type: 'number', min: 0, col: 6, default: 0 },
+          { key: 'per_user_upload_kbps', label: 'Cap per device ↑ (0 = equal share)', type: 'number', min: 0, col: 6, default: 0 }],
+        onSubmit: async d => { const res = await MV.api('POST', `/api/v1/sites/${r.id}/pcq`, d);
+          MV.toast(res.results.map(x => x.router + ': ' + (x.ok ? 'ok' : x.error)).join(' · ') || 'No gateway routers'); siteCrud.load(); } }) },
+      { label: 'Turn fair-share off', icon: 'fa-power-off', role: 'admin', onClick: async r => {
+        if (!r.fair_share && !r.total_download_kbps) return MV.toast('Fair-share is not on for this site', 'info');
+        if (!MV.confirmBox('Remove the fair-share queues from ' + r.name + '? Plans keep their own speed limits.')) return;
+        const res = await MV.api('DELETE', `/api/v1/sites/${r.id}/pcq`);
+        MV.toast(res.results.map(x => x.router + ': ' + (x.ok ? 'removed' : x.error)).join(' · ') || 'No gateway routers'); siteCrud.load(); } },
+      { label: 'Push Captive Portal API (RFC 8908)', icon: 'fa-satellite-dish', role: 'admin', onClick: async r => {
+        const res = await MV.api('POST', `/api/v1/sites/${r.id}/capport`);
+        const lines = [...res.errors, ...res.results.map(x => x.router + ': ' + (x.ok ? (res.enabled ? 'announced' : 'withdrawn') : x.error)), ...res.warnings];
+        MV.toast(lines.join(' · ') || 'No gateway routers', res.ok && !res.warnings.length ? 'success' : 'warning'); } },
+      { label: 'Security Center', icon: 'fa-shield-alt', onClick: () => location.href = '/admin/security' },
+      { label: 'Hotspot files (hosted)', icon: 'fa-file-code', role: 'admin', onClick: r => download(r.id, 'hosted') },
+      { label: 'Redirect file (external portal)', icon: 'fa-external-link-alt', role: 'admin', onClick: r => download(r.id, 'external') },
+      { label: 'Mesh map', icon: 'fa-project-diagram', onClick: r => location.href = '/admin/mesh?site=' + r.id },
+    ],
+  });
+  routerCrud = MV.crud({
+    el: '#routerTable', endpoint: '/api/v1/routers', endpointBase: '/api/v1/routers', title: 'Router', addBtn: '#addRouter',
+    fields: routerFields, canDelete: true, defaults: { port: 8728, role: 'gateway', hotspot_enabled: true, is_active: true },
+    onLoad: rows => { routerRows = rows; if (lastScan && !$('#discoverCard').hasClass('d-none')) renderDiscovery(); },
+    columns: [
+      { key: 'name', label: 'Router', render: (v, r) => `<b>${MV.esc(v)}</b><br><small class="text-muted">${MV.esc(r.host)}:${r.port}${r.use_ssl ? ' <i class="fas fa-lock" title="API-SSL"></i>' : ''}${r.mac_address ? ' · ' + MV.esc(r.mac_address) : ''}</small>` },
+      { key: 'site_id', label: 'Site', render: v => MV.esc((sitesById[v] || {}).name || v) },
+      { key: 'role', label: 'Role', render: (v, r) => MV.badge(v) + (r.hotspot_enabled && v !== 'node' ? ' <i class="fas fa-ticket-alt text-muted" title="receives vouchers"></i>' : '') },
+      { key: 'status', label: 'Status', render: (v, r) => MV.badge(v) + (r.last_error ? `<br><small class="text-danger">${MV.esc(r.last_error.slice(0, 80))}</small>` : '') },
+      { key: 'model', label: 'Model / RouterOS', render: (v, r) => `<small>${MV.esc(v)}<br>${MV.esc(r.ros_version)}</small>` },
+      { key: 'cpu_load', label: 'CPU', render: v => `${v}%` },
+      { key: 'last_seen', label: 'Last seen', render: v => `<small>${MV.dt(v)}</small>` },
+    ],
+    actions: [{ label: 'Test connection', icon: 'fa-plug', btn: 'success', onClick: async (r, reload) => {
+      const res = await MV.api('POST', `/api/v1/routers/${r.id}/test`);
+      res.ok ? MV.toast(`${res.identity} · ${res.model} · RouterOS ${res.ros_version}`) : MV.fail(new Error(res.error)); reload(); } }],
+  });
+});
+</script>
+{% endblock %}

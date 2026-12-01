@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Tickets · batch {{ batch.id }}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 10mm; color: #111; }
+  .bar { margin-bottom: 8px; } .bar button { padding: 6px 14px; }
+  .grid { display: grid; grid-template-columns: repeat({{ s.tickets_per_row }}, 1fr); gap: 6px; }
+  .ticket { border: 1.5px dashed #555; border-radius: 8px; padding: 8px; page-break-inside: avoid; position: relative; overflow: hidden; }
+  .ticket .stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: {{ plan.color }}; }
+  .head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: bold; padding-left: 6px; }
+  .head img { max-height: 22px; }
+  .plan { font-size: 11px; color: #444; padding-left: 6px; margin-top: 2px; }
+  .code { font-family: "Courier New", monospace; font-size: 20px; font-weight: bold; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; }
+  .pw { font-family: "Courier New", monospace; font-size: 12px; text-align: center; }
+  .meta { display: flex; justify-content: space-between; font-size: 10px; color: #333; padding-left: 6px; margin-top: 4px; }
+  .foot { font-size: 9px; color: #666; text-align: center; margin-top: 3px; }
+  @media print { .bar { display: none; } body { margin: 5mm; } }
+</style></head>
+<body>
+<div class="bar"><button onclick="window.print()">🖨 Print</button>
+  <span style="margin-left:10px">{{ vouchers|length }} tickets · {{ plan.name }} · {{ site.name }}{% if batch.note %} · {{ batch.note }}{% endif %}</span></div>
+<div class="grid">
+{% for v in vouchers %}
+  <div class="ticket"><div class="stripe"></div>
+    <div class="head"><span>{% if s.company_logo_url %}<img src="{{ s.company_logo_url }}" alt="">{% else %}📶 {{ s.company_name }}{% endif %}</span>
+      <span>{{ s.currency }} {{ '%.2f'|format(v.price) }}</span></div>
+    <div class="plan">{{ plan.name }}</div>
+    <div class="code">{{ v.code }}</div>
+    {% if v.password != v.code %}<div class="pw">PIN: {{ v.password }}</div>{% endif %}
+    <div class="meta"><span>⬇ {{ plan.download_kbps|speed }}</span>
+      <span>{% if plan.validity_hours %}⏱ {{ plan.validity_hours }}h valid{% endif %}{% if plan.time_limit_minutes %} · {{ plan.time_limit_minutes|minutes }} online{% endif %}{% if plan.data_limit_mb %} · {{ (plan.data_limit_mb * 1048576)|bytes }}{% endif %}</span></div>
+    <div class="foot">Connect to WiFi · open any page · enter code · {{ s.ticket_footer_text }}</div>
+  </div>
+{% endfor %}
+</div>
+</body></html>

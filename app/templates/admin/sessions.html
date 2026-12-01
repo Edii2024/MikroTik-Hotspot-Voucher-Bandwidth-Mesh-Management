@@ -1,0 +1,39 @@
+{% extends "admin/base.html" %}
+{% block actions %}
+<select class="form-control form-control-sm d-inline-block" style="width:200px" id="site"></select>
+<button class="btn btn-sm btn-primary" id="reload"><i class="fas fa-sync"></i> Refresh</button>
+<div class="custom-control custom-switch d-inline-block ml-2"><input type="checkbox" class="custom-control-input" id="auto" checked><label class="custom-control-label" for="auto">Live (10s)</label></div>
+{% endblock %}
+{% block content %}
+<div class="row" id="stats"></div>
+<div class="card"><div class="card-body p-0 table-responsive" id="table"></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+let timer;
+async function load() {
+  try {
+    const sid = $('#site').val();
+    const rows = await MV.api('GET', '/api/v1/sessions' + (sid ? '?site_id=' + sid : ''));
+    const down = rows.reduce((a, r) => a + r.bytes_out, 0), up = rows.reduce((a, r) => a + r.bytes_in, 0);
+    $('#stats').html(`
+      <div class="col-md-4"><div class="small-box bg-info"><div class="inner"><h3>${rows.length}</h3><p>Online users</p></div><div class="icon"><i class="fas fa-users"></i></div></div></div>
+      <div class="col-md-4"><div class="small-box bg-success"><div class="inner"><h3>${MV.bytes(down)}</h3><p>Downloaded (current sessions)</p></div><div class="icon"><i class="fas fa-download"></i></div></div></div>
+      <div class="col-md-4"><div class="small-box bg-warning"><div class="inner"><h3>${MV.bytes(up)}</h3><p>Uploaded (current sessions)</p></div><div class="icon"><i class="fas fa-upload"></i></div></div></div>`);
+    $('#table').html(`<table class="table table-sm table-hover mb-0"><thead class="thead-light"><tr><th>User / voucher</th><th>Plan</th><th>Device</th><th>Router</th><th>Uptime</th><th>↓ / ↑</th><th>Expires</th><th></th></tr></thead><tbody>` +
+      (rows.sort((a, b) => b.bytes_out - a.bytes_out).map(r => `<tr><td><code class="vc">${MV.esc(r.user)}</code></td><td>${MV.esc(r.plan || '-')}</td>
+        <td><small>${MV.esc(r.mac)}<br>${MV.esc(r.ip)}</small></td><td>${MV.esc(r.router)}</td><td>${MV.esc(r.uptime)}</td>
+        <td>${MV.bytes(r.bytes_out)} / ${MV.bytes(r.bytes_in)}</td><td><small>${MV.dt(r.expires_at)}</small></td>
+        <td class="text-right"><button class="btn btn-xs btn-danger kick" data-r="${r.router_id}" data-s="${MV.esc(r.id)}"><i class="fas fa-power-off"></i> Disconnect</button></td></tr>`).join('')
+      || '<tr><td colspan="8" class="text-center text-muted py-4">Nobody online</td></tr>') + '</tbody></table>');
+  } catch (e) { MV.fail(e); }
+}
+$(document).on('click', '.kick', async function () {
+  if (!MV.confirmBox('Disconnect this user? They can log in again if the voucher is still valid.')) return;
+  try { await MV.api('POST', `/api/v1/sessions/${$(this).data('r')}/${encodeURIComponent($(this).data('s'))}/kick`); MV.toast('Disconnected'); load(); } catch (e) { MV.fail(e); }
+});
+function schedule() { clearInterval(timer); if ($('#auto').is(':checked')) timer = setInterval(load, 10000); }
+$('#auto').on('change', schedule); $('#reload').on('click', load); $('#site').on('change', load);
+$(document).on('mv:ready', async () => { MV.fillSelect('#site', await MV.sites(), 'name', 'id', 'All sites'); load(); schedule(); });
+</script>
+{% endblock %}

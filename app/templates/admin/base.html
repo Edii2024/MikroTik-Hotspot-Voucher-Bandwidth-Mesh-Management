@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ title }} · SuuLink Voucher Wifi</title>
+  <script>
+    /* apply the saved/OS theme before first paint (no flash) */
+    (function () {
+      var t = 'system'; try { t = localStorage.getItem('mv_theme') || 'system'; } catch (e) {}
+      var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5.15.4/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/admin-lte@3.2/dist/css/adminlte.min.css">
+  <link rel="stylesheet" href="/static/admin.css">
+  {% block head %}{% endblock %}
+</head>
+<body class="hold-transition sidebar-mini layout-fixed layout-navbar-fixed">
+<div class="wrapper">
+  <nav class="main-header navbar navbar-expand">
+    <ul class="navbar-nav align-items-center">
+      <li class="nav-item"><a class="nav-link mv-icon-btn" data-widget="pushmenu" href="#" role="button" aria-label="Toggle sidebar"><i class="fas fa-bars"></i></a></li>
+      <li class="nav-item d-none d-sm-inline-block"><a href="/docs" target="_blank" rel="noopener" class="nav-link"><i class="fas fa-code mr-1"></i> API docs</a></li>
+    </ul>
+    <ul class="navbar-nav ml-auto align-items-center" style="gap:.35rem">
+      <li class="nav-item d-none" id="mvCredit"><i class="fas fa-wallet"></i> Credit <b><span></span></b></li>
+      <li class="nav-item d-none d-md-block"><span id="mvRole"></span></li>
+      <li class="nav-item dropdown">
+        <a class="nav-link mv-icon-btn" data-toggle="dropdown" href="#" aria-label="Theme" title="Theme"><i class="fas fa-adjust" id="mvThemeIcon"></i></a>
+        <div class="dropdown-menu dropdown-menu-right" style="min-width:10rem">
+          <h6 class="dropdown-header">Appearance</h6>
+          <a href="#" class="dropdown-item mv-theme" data-theme="light"><i class="far fa-sun mr-2"></i> Light</a>
+          <a href="#" class="dropdown-item mv-theme" data-theme="dark"><i class="far fa-moon mr-2"></i> Dark</a>
+          <a href="#" class="dropdown-item mv-theme" data-theme="system"><i class="fas fa-desktop mr-2"></i> System</a>
+        </div>
+      </li>
+      <li class="nav-item dropdown">
+        <a class="nav-link mv-user-chip" data-toggle="dropdown" href="#" aria-label="Account menu">
+          <span class="mv-avatar" id="mvAvatar">·</span><span class="d-none d-sm-inline" id="mvUser"></span><i class="fas fa-chevron-down small text-muted"></i>
+        </a>
+        <div class="dropdown-menu dropdown-menu-right">
+          <a href="#" class="dropdown-item" id="mvChangePw"><i class="fas fa-key mr-2"></i> Change password</a>
+          <div class="dropdown-divider"></div>
+          <a href="#" class="dropdown-item text-danger" id="mvLogout"><i class="fas fa-sign-out-alt mr-2"></i> Log out</a>
+        </div>
+      </li>
+    </ul>
+  </nav>
+
+  <aside class="main-sidebar sidebar-dark-primary">
+    <a href="/admin/dashboard" class="brand-link">
+      <img src="" class="brand-image img-circle d-none" alt="">
+      <span class="brand-mark" aria-hidden="true"><i class="fas fa-wifi"></i></span>
+      <span class="brand-text">SuuLink Voucher Wifi</span>
+    </a>
+    <div class="sidebar">
+      <nav class="mt-1" aria-label="Main">
+        <ul class="nav nav-pills nav-sidebar flex-column nav-child-indent" data-widget="treeview" role="menu">
+          {% set icons = {'dashboard':'fa-th-large','vouchers':'fa-ticket-alt','plans':'fa-sliders-h','sites':'fa-server',
+            'mesh':'fa-project-diagram','devices':'fa-laptop-house','sessions':'fa-signal','security':'fa-shield-alt',
+            'portal':'fa-paint-brush','users':'fa-users-cog','settings':'fa-cog','audit':'fa-history','guide':'fa-book-open'} %}
+          {% set roles = {'plans':'operator','sites':'operator','mesh':'operator','devices':'operator','sessions':'operator',
+            'security':'operator','portal':'admin','users':'admin','settings':'admin','audit':'admin'} %}
+          {% set headers = {'vouchers':'SALES','sites':'NETWORK','portal':'ADMINISTRATION','guide':'HELP'} %}
+          {% for key, label in pages.items() %}
+            {% if key in headers %}<li class="nav-header" {% if roles.get(key) %}data-role="{{ roles[key] }}"{% endif %}>{{ headers[key] }}</li>{% endif %}
+            <li class="nav-item" {% if roles.get(key) %}data-role="{{ roles[key] }}"{% endif %}>
+              <a href="/admin/{{ key }}" class="nav-link {% if key == page %}active{% endif %}" {% if key == page %}aria-current="page"{% endif %}>
+                <i class="nav-icon fas {{ icons[key] }}"></i><p>{{ label }}</p>
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </nav>
+    </div>
+  </aside>
+
+  <div class="content-wrapper">
+    <div class="content-header">
+      <div class="container-fluid d-flex justify-content-between align-items-center flex-wrap">
+        <h1 class="m-0">{{ title }}</h1>
+        <div class="page-actions">{% block actions %}{% endblock %}</div>
+      </div>
+    </div>
+    <section class="content"><div class="container-fluid">{% block content %}{% endblock %}</div></section>
+  </div>
+  <footer class="main-footer"><strong>SuuLink Voucher Wifi</strong> · MikroTik hotspot & mesh management
+    · Developed by <a href="https://suulink.com" target="_blank" rel="noopener">SuuLink</a>
+    <div class="float-right d-none d-sm-inline-block">v1.0</div></footer>
+</div>
+
+<div class="modal fade" id="mvModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title"></h5><button type="button" class="close" data-dismiss="modal" aria-label="Close">&times;</button></div>
+    <div class="modal-body"></div>
+    <div class="modal-footer"><button class="btn btn-default" data-dismiss="modal">Cancel</button><button class="btn btn-primary" id="mvSubmit">Save</button></div>
+  </div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/admin-lte@3.2/dist/js/adminlte.min.js"></script>
+<script src="/static/admin.js"></script>
+<script>
+$('#mvChangePw').on('click', e => { e.preventDefault(); MV.form({ title: 'Change password', size: 'modal-md',
+  fields: [{ key: 'current_password', label: 'Current password', type: 'password', required: true },
+           { key: 'new_password', label: 'New password (min 8)', type: 'password', required: true }],
+  onSubmit: async d => { await MV.api('POST', '/api/v1/auth/change-password', d); MV.toast('Password changed'); } }); });
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

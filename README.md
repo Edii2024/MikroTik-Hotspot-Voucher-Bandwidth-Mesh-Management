@@ -1,0 +1,137 @@
+# SuuLink Voucher Wifi — MikroTik Hotspot Voucher, Bandwidth & Mesh Management
+
+Developed by [SuuLink](https://suulink.com).
+
+A REST API with an AdminLTE control panel for running paid WiFi on MikroTik. It handles one router or a whole mesh of them across many sites.
+Vouchers, speed plans, per-device bandwidth rules, the captive portal design and every system setting are managed centrally and
+pushed to your routers through the RouterOS API (v6 and v7).
+
+```
+             ┌──────── SuuLink Voucher Wifi server (FastAPI + DB) ──────┐
+ Admin panel │  REST API  ·  enforcement engine  ·  portal renderer     │  Public portal
+ (AdminLTE) ─┤  JWT + roles · audit log · dynamic settings              ├─ /portal/<site>
+             └───────┬──────────────────────┬───────────────────────────┘
+          RouterOS API (8728/8729, ideally over VPN/WireGuard)
+         ┌───────────┴─────────┐   ┌────────┴────────┐
+         │ Site A: GW-Main     │   │ Site B: Cafe hAP │
+         │  ├─ Node-North (mesh)│  │  (standalone)    │
+         │  └─ Node-South (mesh)│  └──────────────────┘
+         └─────────────────────┘
+```
+
+## Feature set (and where it comes from)
+
+| Area | What you get | Inspired by |
+|---|---|---|
+| **Vouchers** | Batch generation (up to 5,000), configurable charset/length/prefix, no ambiguous characters, one-field or code+PIN login, printable colour-coded tickets, CSV export, bulk disable/enable/delete/reset-MAC/resync, extend validity | Mikhmon, Omada, UniFi Hotspot |
+| **Lifecycle engine** | Detects first login, starts the **validity clock** (wall-clock, e.g. 24h after first use), **locks the voucher to the first device's MAC**, copies usage counters, expires by validity / time quota / data quota, kicks the session and removes the user from every gateway. Retries failed syncs automatically | IronWiFi, Tanaza |
+| **Plans & bandwidth** | Download/upload, **burst** (rate, threshold %, time), **priority 1–8**, **guaranteed rate (CIR)**, online-time quota, data quota, devices-at-once, idle timeout, firewall address-list for QoS, MAC-cookie auto-reconnect. Compiled to a RouterOS `rate-limit` string you can see in the panel | RouterOS best practice |
+| **Per-device control** | By MAC: **Allow** (bypass login), **Block**, or **Limit** with its own queue (max, guaranteed, burst, priority, **time-of-day schedule** like `8h-18h,mon-fri`). One-click presets: CCTV, POS, staff laptop, Smart TV, IoT, VIP. Auto-detects IP from DHCP leases | Enterprise NAC / UniFi |
+| **Smart fair-share** | Plan queues are nested under a site-total queue (`parent-queue`): idle users reserve nothing, spare capacity is lent up to each plan's speed, and a full link is split evenly between active users. Traffic without a plan gets an equal PCQ share | MikroTik HTB + PCQ |
+| **Anti-tethering** | Per site: packets reach clients with TTL 1, so a phone can't re-share the WiFi (hotspot / USB / Bluetooth / pocket router). Sharers are detected by TTL 63/127 and kicked, blocked or have their voucher disabled. Only enable when mesh nodes bridge client traffic | TTL mangle |
+| **Security Center** | Detects cloned MACs, vouchers used on another device, traffic faster than the plan (limit bypass), connection floods and port scans. Catches voucher-code guessing (hotspot log + portal), Winbox/SSH/API attacks on routers and admin-panel attacks, then blocks them for a set time (ip-binding by MAC / `mv-blacklist` firewall list). Alerts, blocks and thresholds are managed in the panel | — |
+| **Mesh** | Multiple sites, each with gateway / node / standalone routers. Vouchers go to every gateway so users can **roam between gateways**. Live **topology map** (neighbour discovery + wifi/wireless registration tables with signal), CPU/uptime health | Tanaza, Omada mesh |
+| **Captive portal designer** | Per-site or default theme: logo, background, colours, 3 layouts, voucher-only or user/pass, plans & prices, **balance checker**, terms checkbox, announcement banner, phone/WhatsApp support, EN/FR, custom CSS/HTML. **Live phone preview**. Export as router-hosted files (CHAP) or external portal redirect | Tanaza, IronWiFi splash |
+| **Roles** | Super admin · Admin · Operator · **Reseller** (prepaid credit wallet, commission %, sees only their own vouchers), site restrictions per user | Mikhmon reseller, WISP billing |
+| **Operations** | Dashboard (revenue today/total, 14-day sales chart, revenue by plan, router health), live sessions with disconnect, full **audit log**, login lockout | — |
+| **Dynamic settings** | Everything operational lives in the DB and is editable by the super admin without restart; the Settings page renders itself from the schema | — |
+| **Security** | bcrypt passwords, JWT, router passwords **encrypted at rest** (Fernet), rate-limited login & public endpoints, URL validation on portal parameters, soft-delete users, objects on the router tagged so SuuLink Voucher Wifi never touches config it doesn't own. `X-Forwarded-For` only trusted from configured proxies, portal bans per device (IP + MAC) so one guesser can't lock out a whole site behind NAT, CSP / HSTS / frame protection headers, CORS limited to the public portal endpoints | OWASP |
+| **Captive portal standards** | **RFC 8910** DHCP option 114 + **RFC 8908** Captive Portal API (`/capport/<site>`): phones open the portal and show time/data left without HTTP interception. HTTPS login guidance, WCAG 2.2 AA portal pages (EN/FR, pausable status refresh, contrast check in the designer) | IETF CAPPORT, WCAG |
+| **Privacy** | Privacy-notice link, versioned terms, a **consent log** (device, voucher, terms version, time) with CSV export and automatic purge after N days | GDPR-style data protection |
+
+## Quick start (demo, no hardware needed)
+
+```bash
+pip install -r requirements.txt
+MV_ROUTER_DRIVER=mock MV_DATABASE_URL=sqlite:///./demo.db python -m scripts.seed_demo   # sample sites/routers/plans/vouchers
+MV_ROUTER_DRIVER=mock MV_DATABASE_URL=sqlite:///./demo.db uvicorn app.main:app --reload
+```
+Open http://localhost:8000/admin and sign in as `superadmin` / `ChangeMe!2026`. Interactive API docs are at http://localhost:8000/docs.
+(Mock routers live in memory, so the demo's "online sessions" disappear when the server restarts.)
+
+Run the tests: `pytest -q` (41 end-to-end tests run against the simulated RouterOS).
+
+## Production
+
+```bash
+cp .env.example .env          # set MV_SECRET_KEY, DB password, super admin password
+docker compose up -d --build
+```
+Put Nginx or Caddy with HTTPS in front of port 8000 and list its address in `MV_TRUSTED_PROXIES` (with the proxy on the
+Docker host that is the bridge network, e.g. `172.16.0.0/12`) - otherwise every client looks like the proxy, or a client
+could fake its address. Run **one** app instance/worker, because the enforcement loop must run exactly once.
+
+### Captive Portal API (RFC 8908 / RFC 8910)
+
+1. System Settings → Portal: set **Public URL** to an `https://` address, and **Server IP as seen from the routers** to
+   this server's VPN (WireGuard) address. Route each site's LAN subnet back over the VPN on the server side.
+2. Sites → edit a site: set **Router login URL** (ideally `https://wifi.example.com/login` with a hotspot SSL certificate)
+   and tick **Announce Captive Portal API**. Saving pushes, per gateway: DHCP option 114, walled-garden entries, a static
+   DNS entry and a srcnat-accept rule so the server sees each phone's own LAN address (all tagged `mv-capport`).
+3. Without the server VPN address the API cannot tell phones apart behind NAT and answers "captive" to everyone, so
+   only enable it once step 1 is done.
+
+### Prepare each MikroTik
+
+```routeros
+/ip service set api address=<SERVER_IP>/32          # or api-ssl on 8729
+/user group add name=mv policy=read,write,api,test,policy,sensitive
+/user add name=meshvoucher group=mv password=<STRONG> address=<SERVER_IP>/32
+```
+Reach remote sites over a **WireGuard / L2TP / SSTP VPN** rather than exposing the API to the internet. Then in the panel:
+1. **Sites & Routers** → add a site, add its routers (Gateway = runs the hotspot; Node = mesh member, monitored only) → *Test connection*.
+2. **Plans** → create packages (they're pushed as hotspot user profiles).
+3. **Vouchers** → *Generate* → tickets open ready to print.
+4. **Portal Designer** → style it → download *Router files* → upload `login.html`, `status.html`, `alogin.html` to the router's `hotspot/` folder.
+5. Optional: **Sites → Fair-share (PCQ)**, **Device Policies** for CCTV/POS/staff.
+
+### Mesh notes
+* Typical layout: one **gateway** runs the hotspot and the mesh nodes bridge clients to it (CAPsMAN / wifi mesh / HWMP+). Then usage is
+  counted in one place and roaming is seamless.
+* With **several gateways in one site**, every gateway receives every voucher. Activation and expiry are coordinated by the server,
+  but each router counts uptime/bytes on its own (the engine keeps the highest). For strict shared quotas across many gateways, add
+  RADIUS (see roadmap).
+
+## API overview (`/docs` has the full schema)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/auth/login` | Get JWT |
+| CRUD | `/api/v1/sites`, `/api/v1/routers` | Network inventory · `POST /routers/{id}/test` · `GET /routers/{id}/resources` |
+| POST | `/api/v1/sites/{id}/sync` · `/pcq` · GET `/mesh` | Full resync · fair-share · topology |
+| CRUD | `/api/v1/plans` | Bandwidth plans · `POST /plans/{id}/sync` |
+| POST | `/api/v1/vouchers/generate` | Create a batch (reseller credit enforced) |
+| GET | `/api/v1/vouchers?status=&site_id=&search=&page=` | List/filter |
+| PATCH/DELETE | `/api/v1/vouchers/{id}` | Status, MAC, `extend_hours` |
+| POST | `/api/v1/vouchers/bulk` | disable / enable / delete / resync / reset_mac |
+| GET | `/api/v1/vouchers/batches` · `/export.csv` · `/print?batch_id=&token=` | Batches, export, ticket sheet |
+| CRUD | `/api/v1/devices` · GET `/devices/presets` | Per-MAC policies |
+| GET/POST | `/api/v1/sessions` · `/sessions/{router}/{id}/kick` | Live users |
+| GET | `/api/v1/dashboard` | KPIs & charts |
+| GET/PUT | `/api/v1/settings` | Dynamic settings (PUT = super admin) |
+| GET/PUT | `/api/v1/portal/themes/{site_id\|0}` · GET `/portal/{site_id}/router-files.zip?mode=hosted\|external` | Portal design |
+| Public | `GET /portal/{slug}` · `GET /api/v1/public/{slug}/plans` · `POST /api/v1/public/{slug}/voucher-status` · `POST /api/v1/public/{slug}/consent` | Captive portal |
+| Public | `GET /capport/{slug}` | RFC 8908 Captive Portal API (`application/captive+json`) |
+| POST | `/api/v1/sites/{id}/capport` | Announce / withdraw the Captive Portal API on the site's gateways |
+| GET | `/api/v1/portal/consents` · `/consents.csv?token=` | Terms-acceptance log |
+| POST | `/api/v1/enforce` | Run the lifecycle engine now |
+
+## Project layout
+```
+app/
+  main.py               app, panel routes, bootstrap, background enforcer
+  models.py schemas.py  DB models & API schemas
+  services/mikrotik.py  RouterOS driver (live + in-memory simulator)
+  services/sync.py      DB -> RouterOS translation, enforcement engine, PCQ, mesh
+  services/vouchers.py  code generation, reseller credit
+  services/settings_service.py   dynamic settings registry
+  routers/              REST endpoints
+  templates/admin/      AdminLTE pages     templates/portal/  captive portal
+scripts/seed_demo.py    demo data           tests/test_api.py  end-to-end tests
+```
+
+## Roadmap ideas
+* Mobile-money self-purchase on the portal (Wave, Afrimoney, QMoney) → auto-issue voucher by SMS
+* Built-in RADIUS (FreeRADIUS + `radcheck`) for shared quotas across many gateways
+* SMS/WhatsApp ticket delivery, Telegram alerts when a router goes offline
+* Database migrations with Alembic (tables are auto-created today)

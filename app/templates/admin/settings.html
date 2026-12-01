@@ -1,0 +1,34 @@
+{% extends "admin/base.html" %}
+{% block actions %}<button class="btn btn-sm btn-primary" id="save" data-role="super_admin"><i class="fas fa-save"></i> Save settings</button>{% endblock %}
+{% block content %}
+<div class="card card-primary card-outline card-tabs">
+  <div class="card-header p-0 pt-1 border-bottom-0"><ul class="nav nav-tabs" id="tabs"></ul></div>
+  <div class="card-body"><div class="tab-content" id="panes"></div></div>
+</div>
+<p class="text-muted small">Every setting here is stored in the database and applies immediately — no restart. Only the super admin can save.</p>
+{% endblock %}
+{% block scripts %}
+<script>
+let schema = {};
+function toField(key, spec) {
+  const type = spec.widget || { int: 'number', bool: 'checkbox', select: 'select', string: 'text' }[spec.type];
+  return { key, label: spec.label, type, options: spec.options, min: spec.min, col: spec.type === 'bool' ? 12 : 6 };
+}
+$(document).on('mv:ready', async () => {
+  try {
+    const d = await MV.api('GET', '/api/v1/settings'); schema = d.schema;
+    const groups = {};
+    Object.entries(schema).forEach(([k, s]) => (groups[s.group] = groups[s.group] || []).push(k));
+    Object.keys(groups).forEach((g, i) => {
+      $('#tabs').append(`<li class="nav-item"><a class="nav-link ${i ? '' : 'active'}" data-toggle="pill" href="#g${i}">${MV.esc(g)}</a></li>`);
+      $('#panes').append(`<div class="tab-pane fade ${i ? '' : 'show active'}" id="g${i}"><div class="row">${groups[g].map(k => MV.fieldHtml(toField(k, schema[k]), d.values[k])).join('')}</div></div>`);
+    });
+    if (!MV.can('super_admin')) { $('#panes :input').prop('disabled', true); $('#panes .input-group-append').remove(); }
+  } catch (e) { MV.fail(e); }
+});
+$('#save').on('click', async () => {
+  const fields = Object.entries(schema).map(([k, s]) => toField(k, s));
+  try { await MV.api('PUT', '/api/v1/settings', MV.readForm($('#panes'), fields)); MV.toast('Settings saved'); } catch (e) { MV.fail(e); }
+});
+</script>
+{% endblock %}

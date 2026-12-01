@@ -1,0 +1,99 @@
+{%- set T = {
+  'en': {'title':'connected','connected':'You are connected','online':'Online now','voucher':'Voucher','for':'Connected for',
+         'ip':'IP address','time_left':'Online time left','data_left':'Data left','updown':'Downloaded / uploaded',
+         'continue':'Continue browsing','logout':'Log out','auto':'Updates every minute','pause':'Pause updates',
+         'resume':'Resume updates','paused':'Updates paused','refresh':'Refresh now'},
+  'fr': {'title':'connecté','connected':'Vous êtes connecté','online':'En ligne','voucher':'Ticket','for':'Connecté depuis',
+         'ip':'Adresse IP','time_left':'Temps en ligne restant','data_left':'Données restantes','updown':'Téléchargé / envoyé',
+         'continue':'Continuer la navigation','logout':'Se déconnecter','auto':'Mise à jour chaque minute','pause':'Suspendre',
+         'resume':'Reprendre','paused':'Mises à jour suspendues','refresh':'Actualiser'}
+} -%}
+{%- set L = T[t.language] if t.language in T else T['en'] -%}
+{%- set light = t.background_color|is_light -%}
+<!DOCTYPE html>
+<html lang="{{ t.language }}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="pragma" content="no-cache"><meta http-equiv="expires" content="-1">
+<meta name="color-scheme" content="{{ 'light' if light else 'dark' }}">
+<title>{{ t.title }} · {{ L.title }}</title>
+<style>
+  :root { --p: {{ t.primary_color }}; --on-p: {{ t.primary_color|on_color }}; --bg: {{ t.background_color }}; --fg: {{ t.text_color }}; }
+  .theme-dark  { --card: rgba(255,255,255,.07); --line: rgba(255,255,255,.14); --stat: rgba(255,255,255,.06); --shade: rgba(0,0,0,.5); --shadow: rgba(0,0,0,.35); }
+  .theme-light { --card: rgba(255,255,255,.9); --line: rgba(15,23,42,.12); --stat: rgba(15,23,42,.04); --shade: rgba(255,255,255,.6); --shadow: rgba(15,23,42,.14); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; line-height: 1.5; -webkit-font-smoothing: antialiased;
+    background: var(--bg) {% if t.background_url %}url('{{ t.background_url }}') center/cover fixed{% endif %};
+    color: var(--fg); min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: {% if t.background_url %}var(--shade){% else %}radial-gradient(70% 50% at 15% 0%, color-mix(in srgb, var(--p) 40%, transparent), transparent 70%){% endif %}; }
+  svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .card { width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 28px 22px;
+    backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 24px 60px var(--shadow); }
+  .logo { text-align: center; margin-bottom: 14px; } .logo img { max-height: 50px; max-width: 70%; }
+  .ok { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; color: #fff;
+    background: #16a34a; box-shadow: 0 0 0 8px rgba(34,197,94,.18), 0 12px 30px rgba(34,197,94,.35); }
+  h1 { text-align: center; font-size: 1.4rem; font-weight: 700; letter-spacing: -.02em; margin-bottom: 4px; }
+  .live { display: flex; justify-content: center; align-items: center; gap: 6px; font-size: .82rem; opacity: .8; margin-bottom: 20px; }
+  .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,.6); animation: pulse 2s infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 8px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { padding: 12px 14px; border-radius: 14px; background: var(--stat); border: 1px solid var(--line); min-width: 0; }
+  .stat.wide { grid-column: 1 / -1; }
+  .stat span { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; opacity: .75; margin-bottom: 2px; }
+  .stat b { display: block; font-size: 1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .stat b.mono { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; }
+  a.btn { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; margin-top: 18px; padding: 13px; border-radius: 14px;
+    background: var(--p); color: var(--on-p); text-decoration: none; font-weight: 700; box-shadow: 0 10px 24px color-mix(in srgb, var(--p) 40%, transparent); }
+  a.ghost { background: transparent; border: 1px solid var(--line); color: var(--fg); margin-top: 10px; box-shadow: none; }
+  a.btn:focus-visible, .tools button:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  .tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px; margin-top: 16px; font-size: .82rem; }
+  .tools span { opacity: .75; }
+  .tools button { min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600;
+    text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: 8px; }
+  @media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }
+  {{ t.custom_css | safe }}
+</style></head>
+<body class="{{ 'theme-light' if light else 'theme-dark' }}"><main class="card">
+  {% if t.logo_url %}<div class="logo"><img src="{{ t.logo_url }}" alt="{{ t.title }}"></div>{% endif %}
+  <div class="ok" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+  <h1>{{ L.connected }}</h1>
+  <div class="live">{{ L.online }}</div>
+  <div class="grid">
+    <div class="stat wide"><span>{{ L.voucher }}</span><b class="mono">$(username)</b></div>
+    <div class="stat"><span>{{ L.for }}</span><b>$(uptime)</b></div>
+    <div class="stat"><span>{{ L.ip }}</span><b>$(ip)</b></div>
+    $(if session-time-left)<div class="stat"><span>{{ L.time_left }}</span><b>$(session-time-left)</b></div>$(endif)
+    $(if remain-bytes-total)<div class="stat"><span>{{ L.data_left }}</span><b>$(remain-bytes-total-nice)</b></div>$(endif)
+    <div class="stat wide"><span>{{ L.updown }}</span><b>$(bytes-out-nice) / $(bytes-in-nice)</b></div>
+  </div>
+  $(if link-redirect)<a class="btn" href="$(link-redirect)">{{ L.continue }} <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>$(endif)
+  <a class="btn ghost" href="$(link-logout)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg> {{ L.logout }}</a>
+  <div class="tools">
+    <span id="autoState" aria-live="polite">{{ L.auto }}</span>
+    <button type="button" id="autoBtn" aria-pressed="false">{{ L.pause }}</button>
+    <button type="button" onclick="location.reload()">{{ L.refresh }}</button>
+  </div>
+</main>
+<script>
+/* Counters come from the router, so the page reloads to update them. WCAG 2.2.1: the user can pause it. */
+(function () {
+  var on = true, timer, btn = document.getElementById('autoBtn'), st = document.getElementById('autoState');
+  var TXT = { auto: {{ L.auto|tojson }}, paused: {{ L.paused|tojson }}, pause: {{ L.pause|tojson }}, resume: {{ L.resume|tojson }} };
+  try { on = window.localStorage.getItem('mv-status-auto') !== 'off'; } catch (e) {}
+  function arm() {
+    clearTimeout(timer);
+    if (on) timer = setTimeout(function () { if (document.hidden) arm(); else location.reload(); }, 60000);
+  }
+  function show() {
+    btn.textContent = on ? TXT.pause : TXT.resume; btn.setAttribute('aria-pressed', on ? 'false' : 'true');
+    st.textContent = on ? TXT.auto : TXT.paused;
+  }
+  btn.onclick = function () {
+    on = !on;
+    try { window.localStorage.setItem('mv-status-auto', on ? 'on' : 'off'); } catch (e) {}
+    show(); arm();
+  };
+  show(); arm();
+})();
+</script>
+</body></html>

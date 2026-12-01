@@ -1,0 +1,217 @@
+{% extends "admin/base.html" %}
+{% block actions %}
+<select class="form-control form-control-sm d-inline-block" style="width:220px" id="site"></select>
+<button class="btn btn-sm btn-outline-secondary" id="dlHosted"><i class="fas fa-file-code"></i> Router files (hosted)</button>
+<button class="btn btn-sm btn-outline-secondary" id="dlExternal"><i class="fas fa-external-link-alt"></i> Redirect file (external)</button>
+<button class="btn btn-sm btn-outline-secondary" id="dlConsents" title="Who accepted which terms version, when (CSV)"><i class="fas fa-file-signature"></i> Terms acceptances</button>
+{% endblock %}
+{% block content %}
+<div class="row">
+  <div class="col-xl-7">
+    <div class="card card-primary card-outline">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-paint-brush mr-1"></i> Design</h3>
+        <div class="card-tools"><button class="btn btn-sm btn-primary" id="save" data-role="super_admin"><i class="fas fa-save"></i> Save & refresh preview</button></div></div>
+      <div class="card-body"><form id="themeForm"><div class="row" id="themeFields"></div></form>
+        <div class="callout callout-warning small mb-0 d-none" id="contrastWarn" role="status"></div></div>
+    </div>
+    <div class="card" id="packagesCard">
+      <div class="card-header d-flex align-items-center flex-wrap" style="gap:.5rem">
+        <h3 class="card-title"><i class="fas fa-tags"></i> Packages on the portal</h3>
+        <small class="text-muted" id="pkgScope"></small>
+        <button class="btn btn-sm btn-primary ml-auto" id="addPkg" data-role="super_admin"><i class="fas fa-plus"></i> New package</button>
+      </div>
+      <div class="card-body p-0 table-responsive" id="pkgTable"></div>
+      <div class="card-footer small text-muted">Customers see these in this order. A package is a router speed profile too, so speed and quota changes apply from each user's next login.
+        Hidden or archived packages can still be sold from the Vouchers page while they're active.</div>
+    </div>
+    <div class="callout callout-info small">
+      <b>Hosted mode</b> (recommended): download the router files and upload <code>login.html</code>, <code>status.html</code>, <code>alogin.html</code> to the router's
+      <code>hotspot/</code> folder (Winbox → Files). CHAP login works natively.<br>
+      <b>External mode</b>: upload only the redirect <code>login.html</code>; clients are sent to this server's portal. Enable <i>HTTP PAP</i> in the hotspot
+      server profile, set "Public URL" in Settings, and add this server to <code>/ip hotspot walled-garden</code>.
+    </div>
+  </div>
+  <div class="col-xl-5">
+    <div class="phone-frame" style="position:relative"><iframe id="portalPreview" title="Portal preview"></iframe>
+      <div id="previewError" class="d-none" role="alert" style="position:absolute;inset:12px;border-radius:1.6rem;background:#0b0f17;color:#e2e8f0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:10px">
+        <i class="fas fa-exclamation-triangle fa-2x text-warning"></i><b>Preview could not be rendered</b>
+        <small id="previewErrorText" style="color:#94a3b8"></small>
+        <button class="btn btn-sm btn-default mt-2" type="button" id="retryPreview"><i class="fas fa-redo"></i> Try again</button>
+      </div></div>
+    <p class="text-center text-muted small mt-2">Live preview · <a href="#" id="openNew" target="_blank">open in new tab</a></p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let sitesById = {};
+const fields = [
+  { type: 'section', label: 'Content' },
+  { key: 'title', label: 'Title', col: 6 }, { key: 'subtitle', label: 'Subtitle', col: 6 },
+  { key: 'announcement', label: 'Announcement banner (optional)', col: 12, placeholder: 'Weekend promo: 20% extra data!' },
+  { key: 'logo_url', label: 'Logo', type: 'image', col: 6 }, { key: 'background_url', label: 'Background image', type: 'image', col: 6 },
+  { type: 'section', label: 'Look' },
+  { key: 'layout', label: 'Layout', type: 'select', col: 3, options: [['card', 'Centered card'], ['split', 'Split (plans beside)'], ['minimal', 'Minimal']] },
+  { key: 'primary_color', label: 'Primary', type: 'color', col: 3 },
+  { key: 'background_color', label: 'Background', type: 'color', col: 3 },
+  { key: 'text_color', label: 'Text', type: 'color', col: 3 },
+  { type: 'section', label: 'Login & features' },
+  { key: 'login_mode', label: 'Login fields', type: 'select', col: 4, options: [['voucher', 'Voucher code only'], ['userpass', 'Username + password']] },
+  { key: 'language', label: 'Language', type: 'select', col: 2, options: [['en', 'English'], ['fr', 'Français']] },
+  { key: 'show_plans', label: 'Show plans & prices', type: 'checkbox', col: 3 },
+  { key: 'show_status_check', label: 'Voucher balance checker', type: 'checkbox', col: 3 },
+  { key: 'require_terms', label: 'Require accepting terms', type: 'checkbox', col: 4 },
+  { key: 'terms_text', label: 'Terms text', type: 'textarea', rows: 2, col: 8 },
+  { key: 'terms_version', label: 'Terms version', col: 4, help: 'Change it when the terms change; every acceptance is recorded with it.' },
+  { key: 'privacy_url', label: 'Privacy notice link', col: 8, placeholder: 'https://example.com/privacy or privacy.html',
+    help: 'Must be reachable before login: add its host to the walled garden, or upload privacy.html to the router.' },
+  { key: 'support_phone', label: 'Support phone', col: 6 }, { key: 'support_whatsapp', label: 'WhatsApp number (intl, digits)', col: 6 },
+  { type: 'section', label: 'Advanced' },
+  { key: 'custom_css', label: 'Custom CSS', type: 'textarea', rows: 4, mono: true, col: 6 },
+  { key: 'custom_footer_html', label: 'Custom footer HTML', type: 'textarea', rows: 4, mono: true, col: 6 },
+];
+function sid() { return $('#site').val() || '0'; }
+function preview() {
+  const s = sitesById[sid()] || Object.values(sitesById)[0];
+  const url = s ? `/portal/${s.slug}?preview=1&link-login-only=${encodeURIComponent('http://10.5.50.1/login')}` : 'about:blank';
+  $('#previewError').addClass('d-none');
+  $('#portalPreview').attr('src', url + '&t=' + Date.now()); $('#openNew').attr('href', url);
+  if (s) checkPreview(url);
+}
+/* The frame is black, so a server error would otherwise look like an empty dark screen. */
+async function checkPreview(url) {
+  try {
+    const r = await fetch(url, { cache: 'no-store' });
+    if (r.ok) return;
+    $('#previewErrorText').text(r.status >= 500
+      ? `The server returned error ${r.status}. If you just updated the app, restart the server and try again (details are in the server log).`
+      : `The server returned error ${r.status}.`);
+  } catch (e) {
+    $('#previewErrorText').text('The server could not be reached.');
+  }
+  $('#previewError').removeClass('d-none').css('display', 'flex');
+}
+$(document).on('click', '#retryPreview', preview);
+async function load() {
+  try {
+    const t = await MV.api('GET', '/api/v1/portal/themes/' + sid());
+    $('#themeFields').html(fields.map(f => MV.fieldHtml(f, t[f.key])).join(''));
+    checkContrast();
+    preview();
+  } catch (e) { MV.fail(e); }
+}
+/* WCAG 2.2 AA: body text needs 4.5:1 against its background, buttons/large text 3:1. */
+function lum(hex) {
+  let c = String(hex || '').trim().replace('#', '');
+  if (c.length === 3) c = c.split('').map(x => x + x).join('');
+  if (!/^[0-9a-f]{6}$/i.test(c)) return null;
+  return [0, 2, 4].map(i => parseInt(c.substr(i, 2), 16) / 255)
+    .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+}
+function ratio(a, b) { const x = lum(a), y = lum(b); return x === null || y === null ? null : (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+function checkContrast() {
+  const d = MV.readForm($('#themeFields'), fields), out = [];
+  const text = ratio(d.text_color, d.background_color), prim = ratio(d.primary_color, d.background_color);
+  if (text !== null && text < 4.5) out.push(`Text on background is ${text.toFixed(1)}:1 - WCAG AA needs at least 4.5:1, so some people won't be able to read the portal.`);
+  if (prim !== null && prim < 3) out.push(`Primary colour on background is ${prim.toFixed(1)}:1 - buttons and focus rings need at least 3:1 to stand out.`);
+  $('#contrastWarn').toggleClass('d-none', !out.length).html(out.map(MV.esc).join('<br>'));
+}
+$(document).on('input change', '#themeFields input', checkContrast);
+async function save() {
+  const data = MV.readForm($('#themeFields'), fields);
+  checkContrast();
+  try { await MV.api('PUT', '/api/v1/portal/themes/' + sid(), data); MV.toast('Portal saved'); preview(); } catch (e) { MV.fail(e); }
+}
+async function dl(mode) {
+  if (sid() === '0') return MV.fail(new Error('Pick a site first'));
+  const r = await fetch(`/api/v1/portal/${sid()}/router-files.zip?mode=${mode}`, { headers: { Authorization: 'Bearer ' + MV.token() } });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `hotspot-${sitesById[sid()].slug}-${mode}.zip`; a.click();
+}
+/* ---------- packages on the portal (super admin) ---------- */
+let packages = [];
+function onSite(p) {
+  const s = Number(sid());
+  return p.is_active && p.show_on_portal && (!s || !(p.portal_site_ids || []).length || p.portal_site_ids.includes(s));
+}
+function sitesLabel(p) {
+  const ids = p.portal_site_ids || [];
+  return ids.length ? ids.map(i => MV.esc((sitesById[i] || {}).name || '#' + i)).join(', ') : '<span class="text-muted">All sites</span>';
+}
+function pkgSummary(p) {
+  const t = [MV.speed(p.download_kbps) + ' / ' + MV.speed(p.upload_kbps)];
+  if (p.validity_hours) t.push(p.validity_hours + 'h');
+  if (p.time_limit_minutes) t.push(p.time_limit_minutes + ' min online');
+  t.push(p.data_limit_mb ? MV.bytes(p.data_limit_mb * 1048576) : 'unlimited data');
+  if (p.shared_users > 1) t.push(p.shared_users + ' devices');
+  return t.join(' · ');
+}
+async function loadPackages() {
+  try {
+    packages = await MV.api('GET', '/api/v1/plans');
+    const edit = MV.can('super_admin'), live = packages.filter(p => p.is_active);
+    const site = sitesById[sid()];
+    $('#pkgScope').text(site ? '· showing visibility for ' + site.name : '· default theme (all sites)');
+    $('#pkgTable').html(live.length ? `<table class="table table-hover mb-0"><thead><tr>${edit ? '<th style="width:70px">Order</th>' : ''}<th>Package</th><th>Price</th><th>Sites</th><th>On portal</th>${edit ? '<th></th>' : ''}</tr></thead><tbody>` +
+      live.map((p, i) => `<tr class="${onSite(p) ? '' : 'text-muted'}">
+        ${edit ? `<td class="text-nowrap"><button class="btn btn-xs btn-default mv-move" data-id="${p.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up"><i class="fas fa-arrow-up"></i></button>
+          <button class="btn btn-xs btn-default mv-move" data-id="${p.id}" data-dir="1" ${i === live.length - 1 ? 'disabled' : ''} aria-label="Move down"><i class="fas fa-arrow-down"></i></button></td>` : ''}
+        <td><span class="plan-swatch" style="background:${MV.esc(p.color)}"></span><b>${MV.esc(p.name)}</b>
+          ${p.badge ? ` <span class="badge badge-primary">${MV.esc(p.badge)}</span>` : ''}
+          <br><small class="text-muted">${pkgSummary(p)}</small>${p.description ? `<br><small>${MV.esc(p.description)}</small>` : ''}</td>
+        <td class="text-nowrap">${MV.money(p.price)}</td>
+        <td><small>${sitesLabel(p)}</small></td>
+        <td><div class="custom-control custom-switch"><input type="checkbox" class="custom-control-input mv-vis" id="vis${p.id}" data-id="${p.id}"
+          ${p.show_on_portal ? 'checked' : ''} ${edit ? '' : 'disabled'}><label class="custom-control-label" for="vis${p.id}"><span class="sr-only">Show ${MV.esc(p.name)} on portal</span></label></div>
+          ${p.show_on_portal && !onSite(p) ? '<small>not on this site</small>' : ''}</td>
+        ${edit ? `<td class="text-right text-nowrap"><button class="btn btn-xs btn-primary mv-edit" data-id="${p.id}" title="Edit"><i class="fas fa-pen"></i></button>
+          <button class="btn btn-xs btn-danger mv-del" data-id="${p.id}" title="Delete"><i class="fas fa-trash"></i></button></td>` : ''}</tr>`).join('') + '</tbody></table>'
+      : `<div class="mv-empty"><i class="fas fa-tags fa-2x d-block mb-2"></i>No packages yet.${edit ? ' Create the first one with <b>New package</b>.' : ''}</div>`);
+  } catch (e) { MV.fail(e); }
+}
+function packageForm(row) {
+  MV.form({
+    title: row ? 'Edit package · ' + row.name : 'New package', submitLabel: row ? 'Save package' : 'Create package',
+    fields: MV.planFields(row, Object.values(sitesById)),
+    values: row || { sort_order: (Math.max(0, ...packages.map(p => p.sort_order || 0)) + 10), show_on_portal: true, is_active: true },
+    onSubmit: async d => {
+      if (row) await MV.api('PUT', '/api/v1/plans/' + row.id, d);
+      else await MV.api('POST', '/api/v1/plans', d);
+      MV.toast((row ? 'Package saved' : 'Package created') + ' · pushed to routers');
+      await loadPackages(); preview();
+    } });
+}
+$('#addPkg').on('click', () => packageForm(null));
+$(document).on('click', '.mv-edit', function () { packageForm(packages.find(p => p.id == $(this).data('id'))); });
+$(document).on('click', '.mv-del', async function () {
+  const p = packages.find(x => x.id == $(this).data('id'));
+  if (!MV.confirmBox(`Delete package "${p.name}"?\n\nIf vouchers already use it, it is archived instead (hidden from sale and the portal) so their history stays.`)) return;
+  try { const r = await MV.api('DELETE', '/api/v1/plans/' + p.id); MV.toast(r.archived ? 'Package archived (vouchers still use it)' : 'Package deleted'); await loadPackages(); preview(); }
+  catch (e) { MV.fail(e); }
+});
+$(document).on('change', '.mv-vis', async function () {
+  const id = $(this).data('id'), on = this.checked;
+  try { await MV.api('PATCH', '/api/v1/portal/packages/' + id, { show_on_portal: on }); await loadPackages(); preview(); }
+  catch (e) { MV.fail(e); this.checked = !on; }
+});
+$(document).on('click', '.mv-move', async function () {
+  const ids = packages.filter(p => p.is_active).map(p => p.id), i = ids.indexOf($(this).data('id')), j = i + Number($(this).data('dir'));
+  if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  try { await MV.api('POST', '/api/v1/portal/packages/reorder', { ids }); await loadPackages(); preview(); } catch (e) { MV.fail(e); }
+});
+
+$('#save').on('click', save); $('#site').on('change', () => { load(); loadPackages(); });
+$('#dlHosted').on('click', () => dl('hosted')); $('#dlExternal').on('click', () => dl('external'));
+$('#dlConsents').on('click', () => {
+  const q = new URLSearchParams({ token: MV.token() }); if (sid() !== '0') q.set('site_id', sid());
+  window.open('/api/v1/portal/consents.csv?' + q, '_blank');
+});
+$(document).on('mv:ready', async () => {
+  const sites = await MV.sites(); sites.forEach(s => sitesById[s.id] = s);
+  MV.fillSelect('#site', sites, 'name', 'id', 'Default theme (all sites)');
+  if (sites.length) $('#site').val(sites[0].id);
+  load(); loadPackages();
+});
+</script>
+{% endblock %}

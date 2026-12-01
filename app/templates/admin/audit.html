@@ -1,0 +1,24 @@
+{% extends "admin/base.html" %}
+{% block actions %}
+<select class="form-control form-control-sm d-inline-block" style="width:200px" id="filter">
+  <option value="">All actions</option><option value="auth">Logins</option><option value="voucher">Vouchers</option><option value="plan">Plans</option>
+  <option value="router">Routers</option><option value="site">Sites</option><option value="device">Devices</option><option value="session">Sessions</option>
+  <option value="user">Users</option><option value="settings">Settings</option><option value="portal">Portal</option></select>
+{% endblock %}
+{% block content %}<div class="card"><div class="card-body p-0 table-responsive" id="table"></div></div>{% endblock %}
+{% block scripts %}
+<script>
+async function load() {
+  try {
+    const f = $('#filter').val();
+    const rows = await MV.api('GET', '/api/v1/audit?limit=500' + (f ? '&action=' + f : ''));
+    $('#table').html(`<table class="table table-sm table-striped mb-0"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead><tbody>` +
+      rows.map(a => `<tr><td class="text-nowrap"><small>${MV.dt(a.created_at)}</small></td><td>${MV.esc(a.username)}</td>
+        <td><span class="badge badge-${a.action.includes('failed') || a.action.includes('delete') ? 'danger' : 'light'}">${MV.esc(a.action)}</span></td>
+        <td>${MV.esc(a.target)}</td><td><small class="text-monospace text-muted">${MV.esc(JSON.stringify(a.details)).slice(0, 160)}</small></td><td><small>${MV.esc(a.ip)}</small></td></tr>`).join('') + '</tbody></table>');
+  } catch (e) { MV.fail(e); }
+}
+$('#filter').on('change', load);
+$(document).on('mv:ready', load);
+</script>
+{% endblock %}
