@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.config import get_config
 from app.database import get_db
 from app.models import User
-from app.security import ROLE_LEVEL, decode_token
+from app.security import ROLE_LEVEL, user_from_token
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -17,10 +17,9 @@ def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer),
     if not creds:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     try:
-        payload = decode_token(creds.credentials)
+        user = user_from_token(db, creds.credentials)
     except Exception:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
-    user = db.get(User, int(payload["sub"]))
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User disabled")
     return user

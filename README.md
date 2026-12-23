@@ -34,6 +34,7 @@ pushed to your routers through the RouterOS API (v6 and v7).
 | **Captive portal designer** | Per-site or default theme: logo, background, colours, 3 layouts, voucher-only or user/pass, plans & prices, **balance checker**, terms checkbox, announcement banner, phone/WhatsApp support, EN/FR, custom CSS/HTML. **Live phone preview**. Export as router-hosted files (CHAP) or external portal redirect | Tanaza, IronWiFi splash |
 | **Roles** | Super admin · Admin · Operator · **Reseller** (prepaid credit wallet, commission %, sees only their own vouchers), site restrictions per user | Mikhmon reseller, WISP billing |
 | **Operations** | Dashboard (revenue today/total, 14-day sales chart, revenue by plan, router health), live sessions with disconnect, full **audit log**, login lockout | — |
+| **100% offline** | No CDN or Google Fonts: the panel's libraries, icons, fonts and the API docs are bundled in `app/static/vendor/` (refresh with `python -m scripts.vendor_assets`), and the captive portal pages are self-contained. Works on an isolated LAN with no internet | — |
 | **Dynamic settings** | Everything operational lives in the DB and is editable by the super admin without restart; the Settings page renders itself from the schema | — |
 | **Security** | bcrypt passwords, JWT, router passwords **encrypted at rest** (Fernet), rate-limited login & public endpoints, URL validation on portal parameters, soft-delete users, objects on the router tagged so SuuLink Voucher Wifi never touches config it doesn't own. `X-Forwarded-For` only trusted from configured proxies, portal bans per device (IP + MAC) so one guesser can't lock out a whole site behind NAT, CSP / HSTS / frame protection headers, CORS limited to the public portal endpoints | OWASP |
 | **Captive portal standards** | **RFC 8910** DHCP option 114 + **RFC 8908** Captive Portal API (`/capport/<site>`): phones open the portal and show time/data left without HTTP interception. HTTPS login guidance, WCAG 2.2 AA portal pages (EN/FR, pausable status refresh, contrast check in the designer) | IETF CAPPORT, WCAG |
@@ -91,6 +92,38 @@ Reach remote sites over a **WireGuard / L2TP / SSTP VPN** rather than exposing t
 * With **several gateways in one site**, every gateway receives every voucher. Activation and expiry are coordinated by the server,
   but each router counts uptime/bytes on its own (the engine keeps the highest). For strict shared quotas across many gateways, add
   RADIUS (see roadmap).
+
+## Reports
+
+**Reports** (panel menu, and *More → Reports* / *Home → Full reports* in the mobile app) covers any period up to
+two years, compared with the period of the same length just before it, grouped by hour / day / week / month in the
+**Time zone** setting. Export to CSV (opens in Excel) or Print / PDF.
+
+* **Financial:** gross revenue, reseller commission and net revenue, vouchers sold, average sale, unique devices,
+  data used; revenue trend vs the previous period; performance by plan, site and seller; a weekday × hour heatmap of
+  when customers buy; unsold stock and how many days it lasts at the current pace. Resellers see only their own sales.
+* **Network** (operator and up): availability (SLA), peak / average users online, CPU and memory per router, data used,
+  security events by severity, top threats and sources.
+* Every activation is copied into a permanent **sales ledger** (`sale_records`), so revenue history survives the
+  expired-voucher purge. Existing activations are copied in on first start.
+* Router health is sampled by the enforcement loop every *Settings → Reports* minutes (default 5) and kept 180 days
+  (`router_samples`). Network charts start filling from the first sample. Security events follow their own retention.
+
+## Mobile app & remote access
+
+A phone-friendly React PWA lives in `mobile/` and is served by the backend at **`/m/`**. It covers the dashboard,
+vouchers (search, details, extend, disable, reset device, create + share + print), live sessions (kick), security
+alerts and router status. On the phone, open `/m/` and choose **Add to Home Screen** to install it.
+
+* Rebuild after changing it: `cd mobile; npm install; npm run build` (output goes to `app/mobile/`, which is committed,
+  so servers and Docker need no Node). `npm run dev` gives hot reload on :5173 with the API proxied to :8000.
+* **Remote access:** `powershell -ExecutionPolicy Bypass -File scripts\start-remote.ps1` sets a random `MV_SECRET_KEY`
+  (kept in `data\secret.key`), starts the server and opens a Cloudflare quick tunnel that prints a public
+  `https://….trycloudflare.com` address. That address changes on every start. For a fixed one, create a named tunnel
+  on your own domain (`cloudflared tunnel login`, `cloudflared tunnel create suulink`, `cloudflared tunnel route dns suulink wifi.example.com`).
+* One tunnel address serves everything: `/` sends phones to `/m/` and desktops to `/admin/`. Set
+  **Settings → Portal → Public URL of this server** to the tunnel address so the router's hosted login page can reach it.
+* Before exposing the server: change the super admin password, and never run it publicly with the default `MV_SECRET_KEY`.
 
 ## API overview (`/docs` has the full schema)
 

@@ -13,6 +13,15 @@ from app.services import audit, security
 router = APIRouter(prefix="/api/v1", tags=["security"])
 
 
+def _scope(user: User, site_id: int | None = None) -> list[int] | None:
+    """Site ids an operator limited to some sites may see (server-wide events, such as admin panel
+    login attacks, have no site and are for unrestricted staff only); None = everything."""
+    limited = user.role not in ("super_admin", "admin") and user.allowed_site_ids
+    if site_id and limited and site_id not in user.allowed_site_ids:
+        raise HTTPException(403, "No access to this site")
+    return list(user.allowed_site_ids) if limited else None
+
+
 def _event(e: SecurityEvent, sites: dict, routers: dict) -> dict:
     return {"id": e.id, "kind": e.kind, "label": security.label(e.kind), "severity": e.severity,
             "site_id": e.site_id, "site": sites.get(e.site_id, ""), "router": routers.get(e.router_id, ""),
@@ -29,20 +38,27 @@ def _block(b: BlockedHost, sites: dict) -> dict:
 
 
 @router.get("/security/summary")
-def summary(db: Session = Depends(get_db), _: User = Depends(require_role("operator"))):
-    out = security.summary(db)
+def summary(db: Session = Depends(get_db), user: User = Depends(require_role("operator"))):
+    sites = _scope(user)
+    out = security.summary(db, sites)
+    sq = db.query(Site).order_by(Site.name)
+    if sites is not None:
+        sq = sq.filter(Site.id.in_(sites))
     out["sites"] = [{"id": s.id, "name": s.name, "fair_share": s.fair_share, "anti_tether": s.anti_tether,
                      "security_monitoring": s.security_monitoring, "lan_subnet": s.lan_subnet,
                      "wan": [s.total_download_kbps, s.total_upload_kbps]}
-                    for s in db.query(Site).order_by(Site.name).all()]
+                    for s in sq.all()]
     return out
 
 
 @router.get("/security/events")
 def events(status: str | None = "open", severity: str | None = None, kind: str | None = None,
            site_id: int | None = None, hide_info: bool = False, limit: int = 300,
-           db: Session = Depends(get_db), _: User = Depends(require_role("operator"))):
+           db: Session = Depends(get_db), user: User = Depends(require_role("operator"))):
+    sites = _scope(user, site_id)
     q = db.query(SecurityEvent).order_by(SecurityEvent.last_seen.desc())
+    if sites is not None:
+        q = q.filter(SecurityEvent.site_id.in_(sites))
     if status:
         q = q.filter(SecurityEvent.status == status)
     if severity:
@@ -64,6 +80,9 @@ def resolve(event_id: int, request: Request, db: Session = Depends(get_db),
     e = db.get(SecurityEvent, event_id)
     if not e:
         raise HTTPException(404, "Event not found")
+    sites = _scope(user)
+    if sites is not None and e.site_id not in sites:
+        raise HTTPException(403, "No access to this site")
     e.status = "resolved"
     db.commit()
     audit.log(db, user, "security.resolve", f"{e.kind} #{e.id}", ip=client_ip(request))
@@ -79,9 +98,12 @@ def resolve_all(request: Request, db: Session = Depends(get_db), user: User = De
 
 
 @router.get("/security/blocks")
-def blocks(active: bool = True, db: Session = Depends(get_db), _: User = Depends(require_role("operator"))):
+def blocks(active: bool = True, db: Session = Depends(get_db), user: User = Depends(require_role("operator"))):
+    scope = _scope(user)
     sites = {s.id: s.name for s in db.query(Site).all()}
     q = db.query(BlockedHost).order_by(BlockedHost.id.desc())
+    if scope is not None:
+        q = q.filter(BlockedHost.site_id.in_(scope))
     if active:
         q = q.filter(BlockedHost.active.is_(True))
     return [_block(b, sites) for b in q.limit(1000).all()]
@@ -134,11 +156,15 @@ def protection(site_id: int, body: ProtectionIn, request: Request, db: Session =
 
 
 @router.get("/security/timeline")
-def timeline(hours: int = 24, db: Session = Depends(get_db), _: User = Depends(require_role("operator"))):
+def timeline(hours: int = 24, db: Session = Depends(get_db), user: User = Depends(require_role("operator"))):
     """Event counts per hour (non-info), for the chart."""
     since = utcnow() - timedelta(hours=min(hours, 24 * 14))
     buckets: dict[str, dict[str, int]] = {}
-    for e in db.query(SecurityEvent).filter(SecurityEvent.last_seen >= since, SecurityEvent.severity != "info").all():
+    q = db.query(SecurityEvent).filter(SecurityEvent.last_seen >= since, SecurityEvent.severity != "info")
+    sites = _scope(user)
+    if sites is not None:
+        q = q.filter(SecurityEvent.site_id.in_(sites))
+    for e in q.all():
         key = e.last_seen.strftime("%Y-%m-%dT%H:00")
         b = buckets.setdefault(key, {"warning": 0, "critical": 0})
         b[e.severity] = b.get(e.severity, 0) + e.count

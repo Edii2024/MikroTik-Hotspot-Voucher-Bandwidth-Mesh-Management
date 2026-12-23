@@ -26,6 +26,7 @@ from datetime import timedelta
 from sqlalchemy.orm import Session
 
 from app.models import DevicePolicy, Plan, Router, Site, Voucher, utcnow
+from app.services import reports
 from app.services.mikrotik import BaseRouterAPI, RouterError, open_router, parse_duration
 from app.services.settings_service import get_setting
 
@@ -448,13 +449,16 @@ def enforce_site(db: Session, site: Site) -> dict:
                         # across several gateways keep the max counters
                         if not prev or parse_duration(u.get("uptime")) > parse_duration(prev.get("uptime")):
                             users[u["name"]] = u
-                for a in api.list(HOTSPOT_ACTIVE):
+                sessions = api.list(HOTSPOT_ACTIVE)
+                for a in sessions:
                     active[a.get("user", "")] = a
                 h = health(api)
                 r.cpu_load, r.uptime, r.model, r.ros_version = h["cpu_load"], h["uptime"], h["model"], h["ros_version"]
             _mark(r, True)
+            reports.record_sample(db, r, True, h, len(sessions))
         except RouterError as e:
             _mark(r, False, str(e))
+            reports.record_sample(db, r, False)
             stats["routers_failed"] += 1
 
     if stats["routers_failed"] == len(routers):
@@ -507,6 +511,7 @@ def enforce_site(db: Session, site: Site) -> dict:
     retry = db.query(Voucher).filter(Voucher.site_id == site.id, Voucher.synced.is_(False),
                                      Voucher.status.in_(("unused", "active", "disabled"))).limit(500).all()
     to_push.extend(x for x in retry if x not in to_push)
+    reports.sync_ledger(db, vouchers)  # new activations + latest usage into the permanent sales ledger
     db.commit()
     if to_push:
         sync_vouchers(db, to_push)
@@ -514,6 +519,25 @@ def enforce_site(db: Session, site: Site) -> dict:
                                            DevicePolicy.is_active.is_(True)).all():
         sync_device(db, d)
     return stats
+
+
+def sample_other_routers(db: Session) -> None:
+    """Health history for routers the enforcement pass does not visit (mesh nodes, hotspot off).
+    Only contacts a router when its next sample is due."""
+    timeout = get_setting(db, "router_timeout_s")
+    for r in db.query(Router).filter(Router.is_active.is_(True)).all():
+        if (r.hotspot_enabled and r.role in ("gateway", "standalone")) or not reports.sample_due(db, r.id):
+            continue
+        try:
+            with open_router(r, timeout) as api:
+                h = health(api)
+            r.cpu_load, r.uptime, r.model, r.ros_version = h["cpu_load"], h["uptime"], h["model"], h["ros_version"]
+            _mark(r, True)
+            reports.record_sample(db, r, True, h)
+        except RouterError as e:
+            _mark(r, False, str(e))
+            reports.record_sample(db, r, False)
+    db.commit()
 
 
 def enforce_all(db: Session) -> dict:
@@ -529,6 +553,12 @@ def enforce_all(db: Session) -> dict:
             log.exception("security scan of %s failed", site.slug)
             db.rollback()
     security.housekeeping(db)
+    try:
+        sample_other_routers(db)
+        reports.purge_samples(db)
+    except Exception:  # reporting must never break voucher enforcement
+        log.exception("router health sampling failed")
+        db.rollback()
     days = get_setting(db, "voucher_delete_after_expiry_days")
     if days:
         cutoff = utcnow() - timedelta(days=days)

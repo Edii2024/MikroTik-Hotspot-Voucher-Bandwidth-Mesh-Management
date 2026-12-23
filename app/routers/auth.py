@@ -36,7 +36,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     _failures.pop(key, None)
     user.last_login = utcnow()
     audit.log(db, user, "auth.login", user.username, ip=ip)
-    return TokenOut(access_token=create_token(user.id, user.role), role=user.role, username=user.username)
+    return TokenOut(access_token=create_token(user.id, user.role, user.username), role=user.role, username=user.username)
 
 
 @router.get("/me", response_model=UserOut)

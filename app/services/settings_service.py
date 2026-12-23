@@ -32,10 +32,20 @@ SETTINGS_SCHEMA: dict[str, dict[str, Any]] = {
     "remove_expired_from_router": {"group": "Network", "type": "bool", "default": True, "label": "Remove expired users from router"},
     "default_idle_timeout": {"group": "Network", "type": "string", "default": "5m", "label": "Default idle timeout"},
     "router_timeout_s":     {"group": "Network", "type": "int", "default": 8, "min": 2, "max": 60, "label": "Router API timeout (s)"},
+    # --- reports
+    "report_sample_minutes": {"group": "Reports", "type": "int", "default": 5, "min": 1, "max": 60, "label": "Record router health (CPU, memory, users online) every N minutes"},
+    "report_sample_retention_days": {"group": "Reports", "type": "int", "default": 180, "min": 7, "max": 1825, "label": "Keep router health history for N days (sales history is kept forever)"},
+    "report_usage_retention_days": {"group": "Reports", "type": "int", "default": 365, "min": 7, "max": 1825, "label": "Keep hourly bandwidth history for N days"},
+    "report_financial_role": {"group": "Reports", "type": "select", "default": "reseller", "options": ["reseller", "operator", "admin", "super_admin"], "label": "Lowest role that can open the Financial report (resellers only see their own sales)"},
+    "report_bandwidth_role": {"group": "Reports", "type": "select", "default": "operator", "options": ["reseller", "operator", "admin", "super_admin"], "label": "Lowest role that can open the Bandwidth report (resellers only see their own vouchers)"},
+    "report_network_role": {"group": "Reports", "type": "select", "default": "operator", "options": ["reseller", "operator", "admin", "super_admin"], "label": "Lowest role that can open the Network report"},
     # --- portal
     "portal_public_base_url": {"group": "Portal", "type": "string", "default": "", "label": "Public URL of this server (for external portal redirect)"},
     "portal_rate_limit_per_min": {"group": "Portal", "type": "int", "default": 20, "min": 1, "max": 600, "label": "Status-check requests per device per minute"},
     "capport_server_address": {"group": "Portal", "type": "string", "default": "", "label": "This server's IP as seen from the routers (VPN address) - lets the Captive Portal API (RFC 8908) recognise each phone"},
+    # --- backup
+    "auto_backup_enabled":  {"group": "Backup", "type": "bool", "default": True, "label": "Automatic daily backup"},
+    "backup_keep":          {"group": "Backup", "type": "int", "default": 14, "min": 1, "max": 365, "label": "Automatic backups to keep"},
     # --- privacy
     "consent_retention_days": {"group": "Privacy", "type": "int", "default": 365, "min": 1, "max": 3650, "label": "Keep terms-of-use acceptance records for N days"},
     # --- security

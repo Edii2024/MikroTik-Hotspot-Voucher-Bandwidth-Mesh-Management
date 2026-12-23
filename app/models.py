@@ -19,10 +19,16 @@ SecurityEvent Detected abnormality / attack (tethering, cloned MAC, brute force.
 BlockedHost   Temporary block pushed to routers (MAC on hotspot, IP on firewall).
 ConsentRecord Terms-of-use acceptance on the captive portal (version, device, time).
 AuditLog      Who did what, when.
+SaleRecord    Permanent sales ledger: one row per voucher activation (price, plan, seller,
+              usage). Survives the voucher purge, so financial reports never lose history.
+RouterSample  Router health over time (online, CPU, memory, users online), recorded by
+              the enforcement loop every few minutes for the network reports.
+UsageRecord   Traffic per voucher per hour: the growth of its byte counters between enforcement
+              passes, so bandwidth reports count data on the hour it was used.
 """
 from datetime import datetime, timezone
 
-from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Integer,
+from sqlalchemy import (JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer,
                         String, Text, UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -298,3 +304,53 @@ class AuditLog(Base):
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     ip: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class SaleRecord(Base):
+    """One voucher activation. No foreign keys on purpose: the row outlives the voucher, plan, site
+    or seller it names, and keeps their names so old reports still read correctly."""
+    __tablename__ = "sale_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    voucher_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    code: Mapped[str] = mapped_column(String(40), default="")
+    site_id: Mapped[int] = mapped_column(Integer, index=True)
+    site_name: Mapped[str] = mapped_column(String(100), default="")
+    plan_id: Mapped[int] = mapped_column(Integer, index=True)
+    plan_name: Mapped[str] = mapped_column(String(100), default="")
+    seller_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # who generated the batch
+    seller_name: Mapped[str] = mapped_column(String(64), default="")
+    seller_role: Mapped[str] = mapped_column(String(20), default="")
+    price: Mapped[float] = mapped_column(Float, default=0.0)
+    commission: Mapped[float] = mapped_column(Float, default=0.0)  # reseller's share, fixed at activation
+    mac_address: Mapped[str] = mapped_column(String(32), default="")
+    bytes_in: Mapped[int] = mapped_column(BigInteger, default=0)   # client upload
+    bytes_out: Mapped[int] = mapped_column(BigInteger, default=0)  # client download
+    uptime_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    activated_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class RouterSample(Base):
+    __tablename__ = "router_samples"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    router_id: Mapped[int] = mapped_column(Integer, index=True)
+    site_id: Mapped[int] = mapped_column(Integer, index=True)
+    taken_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    online: Mapped[bool] = mapped_column(Boolean, default=False)
+    cpu: Mapped[int] = mapped_column(Integer, default=0)          # %
+    memory: Mapped[int] = mapped_column(Integer, default=0)       # % used
+    users: Mapped[int] = mapped_column(Integer, default=0)        # hotspot sessions online
+
+
+class UsageRecord(Base):
+    """Data one voucher used in one hour (naive UTC, on the hour). No foreign keys, like SaleRecord:
+    the row outlives the voucher. site/plan/seller are copied so reports filter without joins."""
+    __tablename__ = "usage_records"
+    __table_args__ = (UniqueConstraint("voucher_id", "hour", name="uq_usage_voucher_hour"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    voucher_id: Mapped[int] = mapped_column(Integer, index=True)
+    hour: Mapped[datetime] = mapped_column(DateTime, index=True)
+    site_id: Mapped[int] = mapped_column(Integer, index=True)
+    plan_id: Mapped[int] = mapped_column(Integer, index=True)
+    seller_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    bytes_in: Mapped[int] = mapped_column(BigInteger, default=0)   # client upload
+    bytes_out: Mapped[int] = mapped_column(BigInteger, default=0)  # client download

@@ -152,3 +152,74 @@ def test_admin_login_attack_detected(c, env):
     assert s["open_critical"] >= 1 and s["blocked"] >= 1 and s["tethering_24h"] >= 1
     assert c.get("/admin/security").status_code == 200
     assert c.post("/api/v1/security/events/resolve-all").json()["resolved"] >= 1
+
+
+# ------------------------------------------------------------------ wiring checks
+FILTER, MANGLE = "/ip/firewall/filter", "/ip/firewall/mangle"
+
+
+def test_protection_settings_are_pushed_to_routers_when_changed(c, env):
+    sid, api = env["site"]["id"], MockRouterAPI(GW)
+    c.post(f"/api/v1/sites/{sid}/protection", json={"anti_tether": False, "security_monitoring": True})
+    assert c.put("/api/v1/settings", json={"sec_conn_limit": 777, "sec_detect_portscan": False}).status_code == 200
+    try:
+        assert api.find_one(MANGLE, comment="mv-sec:conn-flood")["connection-limit"] == "777,32"
+        assert api.find_one(MANGLE, comment="mv-sec:portscan") is None
+    finally:
+        c.put("/api/v1/settings", json={"sec_conn_limit": 300, "sec_detect_portscan": True})
+    assert api.find_one(MANGLE, comment="mv-sec:conn-flood")["connection-limit"] == "300,32"
+    assert api.find_one(MANGLE, comment="mv-sec:portscan")
+
+
+def test_manual_router_block_drops_traffic_even_without_monitoring(c, env):
+    sid, api = env["site"]["id"], MockRouterAPI(GW)
+    for old in c.get("/api/v1/security/blocks").json():  # start with no router blocks (earlier tests add some)
+        if old["scope"] == "router":
+            c.delete(f"/api/v1/security/blocks/{old['id']}")
+    c.post(f"/api/v1/sites/{sid}/protection", json={"anti_tether": False, "security_monitoring": False})
+    try:
+        assert api.find_one(FILTER, comment="mv-sec:blacklist-input") is None  # monitoring off: no drop rules
+        b = c.post("/api/v1/security/blocks", json={"scope": "router", "site_id": sid, "ip_address": "203.0.113.9",
+                                                    "reason": "manual", "minutes": 30}).json()
+        assert api.find_one("/ip/firewall/address-list", list="mv-blacklist", address="203.0.113.9")
+        for chain in ("input", "forward"):  # the entry must actually be dropped
+            assert api.find_one(FILTER, comment=f"mv-sec:blacklist-{chain}")["src-address-list"] == "mv-blacklist"
+        assert api.list(FILTER)[0]["comment"].startswith("mv-sec:blacklist")
+        # a re-push while the block is active keeps the drop rules
+        c.post(f"/api/v1/sites/{sid}/protection/apply")
+        assert api.find_one(FILTER, comment="mv-sec:blacklist-input")
+        # once the last block is lifted they go away again
+        c.delete(f"/api/v1/security/blocks/{b['id']}")
+        c.post(f"/api/v1/sites/{sid}/protection/apply")
+        assert api.find_one(FILTER, comment="mv-sec:blacklist-input") is None
+    finally:
+        c.post(f"/api/v1/sites/{sid}/protection", json={"anti_tether": False, "security_monitoring": True})
+
+
+def test_site_limited_operator_only_sees_its_sites_security(c, env):
+    other = c.post("/api/v1/sites", json={"name": "Elsewhere", "slug": "elsewhere", "lan_subnet": "10.10.0.0/24"}).json()
+    from app.services import security
+    with SessionLocal() as db:
+        mine = security.record(db, "port_scan", site_id=env["site"]["id"], ip="198.51.100.1", message="mine")
+        theirs = security.record(db, "port_scan", site_id=other["id"], ip="198.51.100.2", message="theirs")
+        server = security.record(db, "admin_bruteforce", ip="198.51.100.3", message="server-wide")
+        security.new_block(db, other["id"], "router", "", "198.51.100.2", "theirs")
+        db.commit()
+        ids = {"mine": mine.id, "theirs": theirs.id, "server": server.id}
+    assert c.post("/api/v1/users", json={"username": "sec-op", "password": "Passw0rd!123", "role": "operator",
+                                         "allowed_site_ids": [env["site"]["id"]]}).status_code in (200, 201)
+    tok = c.post("/api/v1/auth/login", json={"username": "sec-op", "password": "Passw0rd!123"}).json()["access_token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    seen = {e["id"] for e in c.get("/api/v1/security/events", params={"status": ""}, headers=h).json()}
+    assert ids["mine"] in seen and ids["theirs"] not in seen and ids["server"] not in seen
+    assert c.get("/api/v1/security/events", params={"site_id": other["id"]}, headers=h).status_code == 403
+    assert all(b["site_id"] == env["site"]["id"] for b in c.get("/api/v1/security/blocks", headers=h).json())
+    assert c.post(f"/api/v1/security/events/{ids['theirs']}/resolve", headers=h).status_code == 403
+    assert c.post(f"/api/v1/security/events/{ids['mine']}/resolve", headers=h).status_code == 200
+    s = c.get("/api/v1/security/summary", headers=h).json()
+    assert [x["id"] for x in s["sites"]] == [env["site"]["id"]]
+    every = c.get("/api/v1/security/summary").json()
+    assert s["blocked"] < every["blocked"]
+    # admins still see everything
+    seen_all = {e["id"] for e in c.get("/api/v1/security/events", params={"status": ""}).json()}
+    assert {ids["theirs"], ids["server"]} <= seen_all

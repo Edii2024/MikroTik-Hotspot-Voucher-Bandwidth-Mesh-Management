@@ -25,7 +25,7 @@ from app.models import ConsentRecord, Plan, PortalTheme, Site, User, Voucher, ut
 from app.schemas import (ConsentIn, PlanPortalIn, PortalThemeIn, PortalThemeOut, ReorderIn, VoucherStatusIn,
                          norm_mac)
 from app.routers.uploads import local_upload_path
-from app.security import ROLE_LEVEL, decode_token
+from app.security import ROLE_LEVEL, user_from_token
 from app.services import audit, capport, security
 from app.services.settings_service import get_all, get_setting
 from app.templating import fmt_bytes, fmt_minutes, templates
@@ -266,7 +266,7 @@ def list_consents(site_id: int | None = None, search: str = "", page: int = 1, d
 def export_consents(token: str, site_id: int | None = None, search: str = "", db: Session = Depends(get_db)):
     """CSV of terms acceptances. Token in the query string so the browser can download it directly."""
     try:
-        user = db.get(User, int(decode_token(token)["sub"]))
+        user = user_from_token(db, token)
     except Exception:
         raise HTTPException(401, "Invalid token")
     if not user or not user.is_active or ROLE_LEVEL.get(user.role, 0) < ROLE_LEVEL["admin"]:

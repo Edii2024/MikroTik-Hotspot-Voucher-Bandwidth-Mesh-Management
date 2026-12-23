@@ -210,7 +210,14 @@ def _password(router: Router) -> str:
     try:
         return decrypt_secret(router.password_enc)
     except Exception:
-        raise RouterError("Stored router password cannot be decrypted (SECRET_KEY changed?)")
+        raise RouterError(PASSWORD_UNREADABLE)
+
+
+# Shown when password_enc was made with another MV_SECRET_KEY: typically a backup restored from
+# another server or the desktop app without a backup password.
+PASSWORD_UNREADABLE = ("Router password can't be read on this server (it was saved with another secret key, "
+                       "e.g. restored from another server's backup). Edit the router in Sites & Routers and "
+                       "enter its password again.")
 
 
 @contextmanager

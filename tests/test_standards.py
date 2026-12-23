@@ -173,6 +173,29 @@ def test_consent_recorded_and_exported(c, env):
     assert c.get("/api/v1/portal/consents.csv", params={"token": "nope"}).status_code == 401
 
 
+def test_everything_works_offline(c, env):
+    """No page may load scripts, styles or fonts from the internet; every local asset must exist."""
+    import re
+    remote = re.compile(r'<(script|link|img|iframe)\b[^>]*\b(src|href)="(https?:)?//', re.I)
+    local = re.compile(r'<(?:script|link)\b[^>]*\b(?:src|href)="(/static/[^"]+)"', re.I)
+    pages = ["/admin/login", "/admin/dashboard", "/admin/mesh", "/admin/portal", "/admin/sites", "/docs", "/redoc",
+             "/portal/std-plaza"]
+    assets = set()
+    for p in pages:
+        html = c.get(p).text
+        assert not remote.search(html), f"{p} loads something from the internet: {remote.search(html).group(0)}"
+        assert "fonts.googleapis" not in html, p
+        assets.update(local.findall(html))
+    assert "/static/vendor/jquery.min.js" in assets and "/static/vendor/swagger/swagger-ui-bundle.js" in assets
+    for a in assets:
+        r = c.get(a)
+        assert r.status_code == 200, a
+        if a.endswith(".css"):  # fonts/images referenced from the stylesheets are local too
+            assert not re.search(r"(@import\s+(url\()?\s*['\"]?|url\(\s*['\"]?)(https?:)?//", r.text), a
+    assert c.get("/static/vendor/fontawesome/webfonts/fa-solid-900.woff2").status_code == 200
+    assert c.get("/static/vendor/fonts/fira-sans-latin-400-normal.woff2").status_code == 200
+
+
 def test_router_files_are_translated(c, env):
     sid = env["site"]["id"]
     z = zipfile.ZipFile(io.BytesIO(c.get(f"/api/v1/portal/{sid}/router-files.zip?mode=hosted").content))

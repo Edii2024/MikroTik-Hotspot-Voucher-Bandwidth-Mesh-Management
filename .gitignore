@@ -1,0 +1,14 @@
+mobile/node_modules/
+data/secret.key
+.env
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.db
+*.db.bak
+data/backups/
+desktop/node_modules/
+desktop/build/
+desktop/backend-dist/
+desktop/release/

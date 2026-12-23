@@ -1,0 +1,54 @@
+# Production on a VPS: Caddy terminates HTTPS for ${MV_DOMAIN} and proxies to the app.
+# Only Caddy publishes ports (80/443). The app and database stay on the private network.
+#   docker compose -f docker-compose.prod.yml up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: meshvoucher
+      POSTGRES_USER: meshvoucher
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meshvoucher"]
+      interval: 5s
+      retries: 10
+    networks: [backend]
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Caddy reaches the app from this fixed subnet, so trust its X-Forwarded-* headers only.
+      MV_TRUSTED_PROXIES: 172.30.0.0/24
+    depends_on:
+      db: {condition: service_healthy}
+    expose: ["8000"]          # internal only, never published to the host
+    volumes: [appdata:/srv/data]
+    networks: [backend]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      MV_DOMAIN: ${MV_DOMAIN:?set MV_DOMAIN in .env, e.g. api.suulink.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+    networks: [backend]
+
+networks:
+  backend:
+    ipam:
+      config: [{subnet: 172.30.0.0/24}]
+
+volumes:
+  pgdata:
+  appdata:
+  caddy_data:
+  caddy_config:

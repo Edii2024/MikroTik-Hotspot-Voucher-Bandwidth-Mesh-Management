@@ -6,6 +6,45 @@
   <div class="card-body"><div class="tab-content" id="panes"></div></div>
 </div>
 <p class="text-muted small">Every setting here is stored in the database and applies immediately — no restart. Only the super admin can save.</p>
+<template id="backupTpl">
+  <hr>
+  <div class="row">
+    <div class="col-lg-6 mb-3">
+      <h5><i class="fas fa-download mr-1"></i> Back up</h5>
+      <p class="text-muted small mb-2">One .zip with every user, site, router, plan, voucher, setting and uploaded image.
+        Works on both the web server and the desktop app.</p>
+      <div class="form-group">
+        <label for="bkPassword">Backup password <span class="text-muted">(optional, min 8)</span></label>
+        <input type="password" class="form-control" id="bkPassword" autocomplete="new-password">
+        <small class="form-text text-muted">Set one to move data to another computer or server: router passwords can only
+          be restored elsewhere with it. Keep it safe — it can't be recovered.</small>
+      </div>
+      <button class="btn btn-primary" id="bkDownload"><i class="fas fa-file-archive"></i> Download backup</button>
+    </div>
+    <div class="col-lg-6 mb-3">
+      <h5><i class="fas fa-undo mr-1"></i> Restore</h5>
+      <p class="text-muted small mb-2"><b class="text-danger">Replaces all current data.</b> A copy of the current data is
+        saved first (pre-restore) and listed below.</p>
+      <div class="form-group">
+        <label for="bkFile">Backup file (.zip)</label>
+        <input type="file" class="form-control-file" id="bkFile" accept=".zip,application/zip">
+      </div>
+      <div class="form-group">
+        <label for="bkRestorePassword">Backup password <span class="text-muted">(if it has one)</span></label>
+        <input type="password" class="form-control" id="bkRestorePassword" autocomplete="off">
+      </div>
+      <button class="btn btn-warning" id="bkRestore"><i class="fas fa-upload"></i> Restore from file</button>
+    </div>
+  </div>
+  <div class="d-flex justify-content-between align-items-center mt-2">
+    <h5 class="m-0">Stored backups</h5>
+    <button class="btn btn-sm btn-default" id="bkCreate"><i class="fas fa-plus"></i> Back up now</button>
+  </div>
+  <p class="text-muted small mb-2">Folder on the server: <code id="bkFolder"></code></p>
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th>Created</th><th>Type</th><th>Size</th><th></th></tr></thead><tbody id="bkRows"></tbody>
+  </table></div>
+</template>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -24,7 +63,78 @@ $(document).on('mv:ready', async () => {
       $('#panes').append(`<div class="tab-pane fade ${i ? '' : 'show active'}" id="g${i}"><div class="row">${groups[g].map(k => MV.fieldHtml(toField(k, schema[k]), d.values[k])).join('')}</div></div>`);
     });
     if (!MV.can('super_admin')) { $('#panes :input').prop('disabled', true); $('#panes .input-group-append').remove(); }
+    const bi = Object.keys(groups).indexOf('Backup');
+    if (bi >= 0 && MV.can('super_admin')) {
+      $(`#g${bi}`).append($('#backupTpl').html());
+      loadBackups();
+      if (location.hash === '#backup') $(`#tabs a[href="#g${bi}"]`).tab('show');
+    }
   } catch (e) { MV.fail(e); }
+});
+
+/* ---------- backup & restore ---------- */
+async function saveBlob(method, path, body) {
+  const opts = { method, headers: { Authorization: 'Bearer ' + MV.token() } };
+  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
+  const name = (/filename="?([^";]+)"?/.exec(r.headers.get('content-disposition') || '') || [])[1] || 'backup.zip';
+  const url = URL.createObjectURL(await r.blob());
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function restored(res) {
+  const n = Object.values(res.tables).reduce((a, b) => a + b, 0);
+  let msg = `Restored ${n} records and ${res.uploads} images. Previous data saved as ${res.safety_backup}.`;
+  if (res.routers_need_password) msg += ` ${res.routers_need_password} router password(s) must be re-entered in Sites & Routers.`;
+  alert(msg + '\n\nPlease sign in again.');
+  MV.logout();
+}
+function askRestore(what) {
+  return MV.confirmBox(`Restore ${what}?\n\nALL current data (users, routers, vouchers, settings) will be REPLACED. ` +
+    'A copy of the current data is saved first.');
+}
+async function loadBackups() {
+  try {
+    const d = await MV.api('GET', '/api/v1/backup/files');
+    $('#bkFolder').text(d.folder);
+    $('#bkRows').html(d.items.length ? d.items.map(b => `<tr>
+        <td>${MV.dt(b.created_at)}</td><td>${MV.esc(b.kind)}</td><td>${MV.bytes(b.bytes)}</td>
+        <td class="text-right text-nowrap">
+          <button class="btn btn-xs btn-default bk-get" data-name="${MV.esc(b.name)}" title="Download"><i class="fas fa-download"></i></button>
+          <button class="btn btn-xs btn-warning bk-restore" data-name="${MV.esc(b.name)}" title="Restore"><i class="fas fa-undo"></i></button>
+          <button class="btn btn-xs btn-danger bk-del" data-name="${MV.esc(b.name)}" title="Delete"><i class="fas fa-trash"></i></button>
+        </td></tr>`).join('') : '<tr><td colspan="4" class="text-muted">No stored backups yet.</td></tr>');
+  } catch (e) { MV.fail(e); }
+}
+$(document).on('click', '#bkDownload', async function () {
+  const btn = $(this).prop('disabled', true);
+  try { await saveBlob('POST', '/api/v1/backup/download', { password: $('#bkPassword').val() }); MV.toast('Backup downloaded'); }
+  catch (e) { MV.fail(e); } finally { btn.prop('disabled', false); }
+});
+$(document).on('click', '#bkCreate', async () => {
+  try { await MV.api('POST', '/api/v1/backup/files'); MV.toast('Backup saved'); loadBackups(); } catch (e) { MV.fail(e); }
+});
+$(document).on('click', '.bk-get', async function () {
+  try { await saveBlob('GET', '/api/v1/backup/files/' + encodeURIComponent(this.dataset.name)); } catch (e) { MV.fail(e); }
+});
+$(document).on('click', '.bk-del', async function () {
+  if (!MV.confirmBox('Delete backup ' + this.dataset.name + '?')) return;
+  try { await MV.api('DELETE', '/api/v1/backup/files/' + encodeURIComponent(this.dataset.name)); loadBackups(); } catch (e) { MV.fail(e); }
+});
+$(document).on('click', '.bk-restore', async function () {
+  if (!askRestore('the backup ' + this.dataset.name)) return;
+  try { restored(await MV.api('POST', `/api/v1/backup/files/${encodeURIComponent(this.dataset.name)}/restore`,
+                              { password: $('#bkRestorePassword').val() })); } catch (e) { MV.fail(e); }
+});
+$(document).on('click', '#bkRestore', async function () {
+  const f = $('#bkFile')[0].files[0];
+  if (!f) return MV.toast('Choose a backup file first', 'warning');
+  if (!askRestore('from ' + f.name)) return;
+  const fd = new FormData(); fd.append('file', f); fd.append('password', $('#bkRestorePassword').val());
+  const btn = $(this).prop('disabled', true);
+  try { restored(await MV.api('POST', '/api/v1/backup/restore', fd)); } catch (e) { MV.fail(e); } finally { btn.prop('disabled', false); }
 });
 $('#save').on('click', async () => {
   const fields = Object.entries(schema).map(([k, s]) => toField(k, s));

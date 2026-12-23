@@ -1,0 +1,625 @@
+{% extends "admin/base.html" %}
+{% block head %}
+<style>
+  .rp-toolbar .form-control, .rp-toolbar .custom-select { min-width: 0; }
+  .rp-toolbar label { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-muted); margin-bottom: .2rem; font-weight: 600; }
+  .rp-tabs .nav-link { font-weight: 600; }
+  .rp-kpi .kpi-value { font-size: 1.35rem; }
+  .rp-delta { display: inline-flex; align-items: center; gap: .25rem; font-size: .75rem; font-weight: 600; padding: .1rem .45rem; border-radius: 999px; white-space: nowrap; }
+  .rp-delta.good { background: var(--success-soft); color: var(--success); }
+  .rp-delta.bad { background: var(--danger-soft); color: var(--danger); }
+  .rp-delta.neutral { background: var(--surface-3); color: var(--fg-muted); }
+  .rp-prev { font-size: .74rem; color: var(--fg-subtle); margin-left: .35rem; }
+  .rp-chart { position: relative; height: 300px; }
+  .rp-chart.sm { height: 240px; }
+  .rp-sub { font-size: .78rem; color: var(--fg-subtle); font-weight: 400; margin-left: .5rem; }
+  .rp-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: .5rem; vertical-align: middle; }
+  .rp-bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; min-width: 60px; }
+  .rp-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--brand); }
+  .rp-table td, .rp-table th { vertical-align: middle; white-space: nowrap; }
+  .rp-table .num { text-align: right; font-family: var(--font-mono); font-size: .85rem; }
+  .rp-heat { display: grid; grid-template-columns: 2.6rem repeat(24, minmax(0, 1fr)); gap: 3px; font-size: .68rem; color: var(--fg-subtle); }
+  .rp-heat .c { aspect-ratio: 1 / 1; border-radius: 3px; background: var(--surface-3); min-height: 10px; }
+  .rp-heat .h { text-align: center; }
+  .rp-heat .d { display: flex; align-items: center; font-weight: 600; color: var(--fg-muted); }
+  .rp-legend-scale { display: flex; align-items: center; gap: .35rem; font-size: .72rem; color: var(--fg-subtle); }
+  .rp-legend-scale i { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+  .rp-big { font-family: var(--font-mono); font-size: 1.6rem; font-weight: 600; letter-spacing: -.02em; }
+  .rp-print-head { display: none; }
+  .rp-empty { text-align: center; color: var(--fg-subtle); padding: 2rem 1rem; }
+  .rp-rank { display: inline-block; min-width: 1.4rem; color: var(--fg-subtle); font-family: var(--font-mono); font-size: .78rem; }
+  @media print {
+    .main-sidebar, .main-header, .main-footer, .page-actions, .rp-toolbar, .rp-tabs, .rp-noprint, .content-header { display: none !important; }
+    .content-wrapper { margin-left: 0 !important; background: #fff !important; }
+    .rp-print-head { display: block; margin-bottom: 1rem; border-bottom: 2px solid #22c55e; padding-bottom: .5rem; }
+    .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #ddd !important; }
+    .rp-pane { display: block !important; }
+    .rp-pane:not(.active) { display: none !important; }
+    .kpi::after { display: none; }
+  }
+</style>
+{% endblock %}
+{% block actions %}
+<button class="btn btn-sm btn-default" id="rpCsv"><i class="fas fa-file-csv"></i> Export CSV</button>
+<button class="btn btn-sm btn-default" id="rpPrint"><i class="fas fa-print"></i> Print / PDF</button>
+{% endblock %}
+{% block content %}
+<div class="rp-print-head">
+  <h2 class="mb-1" id="rpPrintTitle">Report</h2>
+  <div class="text-muted" id="rpPrintMeta"></div>
+</div>
+
+<div class="card rp-toolbar"><div class="card-body py-3">
+  <div class="form-row align-items-end">
+    <div class="col-6 col-md-3 col-xl-2 mb-2"><label for="rpPreset">Period</label>
+      <select id="rpPreset" class="custom-select custom-select-sm">
+        <option value="today">Today</option><option value="yesterday">Yesterday</option>
+        <option value="7d">Last 7 days</option><option value="30d" selected>Last 30 days</option>
+        <option value="this_month">This month</option><option value="last_month">Last month</option>
+        <option value="90d">Last 90 days</option><option value="this_year">This year</option>
+        <option value="last_year">Last year</option><option value="custom">Custom…</option>
+      </select></div>
+    <div class="col-6 col-md-3 col-xl-2 mb-2"><label for="rpStart">From</label><input type="date" id="rpStart" class="form-control form-control-sm"></div>
+    <div class="col-6 col-md-3 col-xl-2 mb-2"><label for="rpEnd">To</label><input type="date" id="rpEnd" class="form-control form-control-sm"></div>
+    <div class="col-6 col-md-3 col-xl-2 mb-2"><label for="rpSite">Site</label><select id="rpSite" class="custom-select custom-select-sm"></select></div>
+    <div class="col-6 col-md-3 col-xl-1 mb-2 rp-fin"><label for="rpPlan">Plan</label><select id="rpPlan" class="custom-select custom-select-sm"></select></div>
+    <div class="col-6 col-md-3 col-xl-1 mb-2 rp-fin" data-role="admin"><label for="rpSeller">Seller</label><select id="rpSeller" class="custom-select custom-select-sm"></select></div>
+    <div class="col-6 col-md-3 col-xl-2 mb-2"><label for="rpGroup">Group by</label>
+      <select id="rpGroup" class="custom-select custom-select-sm">
+        <option value="auto">Automatic</option><option value="hour" class="rp-net-only">Hour</option><option value="day">Day</option>
+        <option value="week">Week</option><option value="month">Month</option>
+      </select></div>
+  </div>
+  <small class="text-muted" id="rpCompare"></small>
+</div></div>
+
+<ul class="nav nav-tabs rp-tabs mb-3" role="tablist">
+  <li class="nav-item"><a class="nav-link active" href="#financial" data-tab="financial" role="tab"><i class="fas fa-coins mr-1"></i> Financial</a></li>
+  <li class="nav-item"><a class="nav-link" href="#bandwidth" data-tab="bandwidth" role="tab"><i class="fas fa-tachometer-alt mr-1"></i> Bandwidth</a></li>
+  <li class="nav-item"><a class="nav-link" href="#network" data-tab="network" role="tab"><i class="fas fa-network-wired mr-1"></i> Network</a></li>
+</ul>
+<div class="card d-none" id="rpNone"><div class="card-body rp-empty"><i class="fas fa-lock fa-2x mb-2 d-block"></i>
+  Your role cannot open any report. An administrator can change this in System Settings → Reports.</div></div>
+
+<!-- ======================= FINANCIAL ======================= -->
+<div class="rp-pane active" id="pane-financial">
+  <div class="row" id="finKpis"></div>
+  <div class="row">
+    <div class="col-xl-8"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-chart-line"></i> Revenue trend<span class="rp-sub" id="finTrendSub"></span></h3></div>
+      <div class="card-body"><div class="rp-chart"><canvas id="cRevenue" role="img" aria-label="Revenue per period compared with the previous period"></canvas></div></div></div></div>
+    <div class="col-xl-4"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-chart-pie"></i> Plan mix</h3></div>
+      <div class="card-body"><div class="rp-chart"><canvas id="cPlanMix" role="img" aria-label="Revenue share by plan"></canvas></div></div></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xl-7"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-layer-group"></i> Performance by plan</h3></div>
+      <div class="card-body p-0 table-responsive" id="finPlans"></div></div></div>
+    <div class="col-xl-5"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-map-marker-alt"></i> Revenue by site</h3></div>
+      <div class="card-body"><div class="rp-chart sm"><canvas id="cSites" role="img" aria-label="Revenue by site"></canvas></div></div></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xl-7"><div class="card">
+      <div class="card-header d-flex align-items-center"><h3 class="card-title"><i class="fas fa-fire"></i> When customers buy<span class="rp-sub">first logins by weekday and hour</span></h3>
+        <div class="ml-auto rp-legend-scale" id="heatLegend"></div></div>
+      <div class="card-body"><div class="rp-heat" id="finHeat"></div><div class="small text-muted mt-2" id="heatNote"></div></div></div></div>
+    <div class="col-xl-5"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-boxes"></i> Stock &amp; sell-through</h3></div>
+      <div class="card-body" id="finStock"></div></div></div>
+  </div>
+  <div class="row" data-role="admin">
+    <div class="col-12"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-user-tie"></i> Sellers &amp; reseller commission</h3></div>
+      <div class="card-body p-0 table-responsive" id="finSellers"></div></div></div>
+  </div>
+</div>
+
+<!-- ======================= BANDWIDTH ======================= -->
+<div class="rp-pane d-none" id="pane-bandwidth">
+  <div id="bwNotice"></div>
+  <div class="row" id="bwKpis"></div>
+  <div class="row">
+    <div class="col-xl-8"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-chart-bar"></i> Data used<span class="rp-sub" id="bwTrendSub"></span></h3></div>
+      <div class="card-body"><div class="rp-chart"><canvas id="cBwTrend" role="img" aria-label="Data downloaded and uploaded per period compared with the previous period"></canvas></div></div></div></div>
+    <div class="col-xl-4"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-chart-pie"></i> Data by plan</h3></div>
+      <div class="card-body"><div class="rp-chart"><canvas id="cBwPlans" role="img" aria-label="Share of data used by plan"></canvas></div></div></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xl-7"><div class="card">
+      <div class="card-header d-flex align-items-center"><h3 class="card-title"><i class="fas fa-fire"></i> When data is used<span class="rp-sub">by weekday and hour</span></h3>
+        <div class="ml-auto rp-legend-scale" id="bwHeatLegend"></div></div>
+      <div class="card-body"><div class="rp-heat" id="bwHeat"></div><div class="small text-muted mt-2" id="bwHeatNote"></div></div></div></div>
+    <div class="col-xl-5"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-map-marker-alt"></i> Data by site</h3></div>
+      <div class="card-body"><div class="rp-chart sm"><canvas id="cBwSites" role="img" aria-label="Data used by site"></canvas></div></div></div></div>
+  </div>
+  <div class="row">
+    <div class="col-12"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-layer-group"></i> Data by plan</h3></div>
+      <div class="card-body p-0 table-responsive" id="bwPlans"></div></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xl-7"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-ticket-alt"></i> Top vouchers<span class="rp-sub">most data in this period; the CSV lists them all</span></h3></div>
+      <div class="card-body p-0 table-responsive" id="bwVouchers"></div></div></div>
+    <div class="col-xl-5"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-mobile-alt"></i> Top devices</h3></div>
+      <div class="card-body p-0 table-responsive" id="bwDevices"></div></div></div>
+  </div>
+  <div class="row d-none" id="bwSellersRow">
+    <div class="col-12"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-user-tie"></i> Data by seller</h3></div>
+      <div class="card-body p-0 table-responsive" id="bwSellers"></div></div></div>
+  </div>
+</div>
+
+<!-- ======================= NETWORK ======================= -->
+<div class="rp-pane d-none" id="pane-network">
+  <div id="netNotice"></div>
+  <div class="row" id="netKpis"></div>
+  <div class="row">
+    <div class="col-xl-8"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-users"></i> Users online<span class="rp-sub">peak and average concurrent sessions</span></h3></div>
+      <div class="card-body"><div class="rp-chart"><canvas id="cUsers" role="img" aria-label="Users online over time"></canvas></div></div></div></div>
+    <div class="col-xl-4"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-heartbeat"></i> Availability</h3></div>
+      <div class="card-body"><div class="rp-chart"><canvas id="cAvail" role="img" aria-label="Router availability over time"></canvas></div></div></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xl-6"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-microchip"></i> CPU load by router</h3></div>
+      <div class="card-body"><div class="rp-chart sm"><canvas id="cCpu" role="img" aria-label="Average CPU load per router"></canvas></div></div></div></div>
+    <div class="col-xl-6"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-exchange-alt"></i> Data used<span class="rp-sub">by vouchers, when it was used</span></h3></div>
+      <div class="card-body"><div class="rp-chart sm"><canvas id="cData" role="img" aria-label="Data downloaded and uploaded"></canvas></div></div></div></div>
+  </div>
+  <div class="row">
+    <div class="col-12"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-server"></i> Router health</h3></div>
+      <div class="card-body p-0 table-responsive" id="netRouters"></div></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xl-7"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-shield-alt"></i> Security events<span class="rp-sub" id="secSub"></span></h3></div>
+      <div class="card-body"><div class="rp-chart sm"><canvas id="cSec" role="img" aria-label="Security events by severity"></canvas></div></div></div></div>
+    <div class="col-xl-5"><div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-crosshairs"></i> Top threats &amp; sources</h3></div>
+      <div class="card-body p-0" id="netThreats"></div></div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/chart.umd.js"></script>
+<script>
+(function () {
+  const charts = {};
+  let tab = 'financial', fin = null, net = null, bw = null, me = null, access = {};
+  const TITLES = { financial: 'Financial report', bandwidth: 'Bandwidth report', network: 'Network report' };
+  const C = { brand: '#22c55e', sky: '#0ea5e9', violet: '#a78bfa', amber: '#f59e0b', red: '#ef4444' };
+  const $q = new URLSearchParams(location.search);
+
+  /* ---------- formatting ---------- */
+  const nf = new Intl.NumberFormat();
+  const num = v => v === null || v === undefined ? '—' : nf.format(v);
+  const pct = (v, d = 1) => v === null || v === undefined ? '—' : Number(v).toFixed(d) + '%';
+  let cur = '';
+  const money = v => cur + ' ' + Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const fmtDay = (k, o) => new Date(k + 'T00:00').toLocaleDateString(undefined, o || { month: 'short', day: 'numeric' });
+  function bucketLabel(k, group) {
+    if (group === 'hour') return k.slice(11, 13) === '00' ? fmtDay(k.slice(0, 10)) : k.slice(11, 16);
+    if (group === 'week') return 'Wk ' + fmtDay(k);
+    if (group === 'month') return fmtDay(k, { month: 'short', year: 'numeric' });
+    return fmtDay(k);
+  }
+  function bucketLong(k, group) {
+    if (group === 'hour') return fmtDay(k.slice(0, 10), { weekday: 'short', month: 'short', day: 'numeric' }) + ' ' + k.slice(11, 16);
+    if (group === 'week') return 'Week of ' + fmtDay(k, { month: 'long', day: 'numeric', year: 'numeric' });
+    if (group === 'month') return fmtDay(k, { month: 'long', year: 'numeric' });
+    return fmtDay(k, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' });
+  }
+  const utcDate = s => s ? new Date(s + (s.endsWith('Z') ? '' : 'Z')) : null;
+
+  function delta(k, o) {
+    o = o || {};
+    if (!k || k.change === null || k.change === undefined) {
+      const isNew = k && Number(k.value) > 0 && !Number(k.previous);
+      return `<span class="rp-delta neutral">${isNew ? 'new' : 'no earlier data'}</span>`;
+    }
+    const up = k.change > 0, good = o.invert ? !up : up;
+    const cls = k.change === 0 ? 'neutral' : good ? 'good' : 'bad';
+    const arrow = k.change === 0 ? '' : `<i class="fas fa-caret-${up ? 'up' : 'down'}"></i>`;
+    const val = o.points ? Math.abs(k.change).toFixed(2) + ' pts' : Math.abs(k.change).toFixed(1) + '%';
+    return `<span class="rp-delta ${cls}" title="Compared with the previous period">${arrow}${val}</span>`;
+  }
+  function kpi(tint, icon, label, value, k, prevText, o) {
+    return `<div class="col-6 col-md-4 col-xl-2"><div class="kpi rp-kpi tint-${tint}">
+      <div class="kpi-top"><span class="kpi-label">${label}</span><span class="kpi-icon" aria-hidden="true"><i class="fas ${icon}"></i></span></div>
+      <div class="kpi-value" title="${MV.esc(value)}">${value}</div>
+      <div class="kpi-sub">${delta(k, o)}<span class="rp-prev">${prevText ? (o && o.note ? '' : 'prev ') + prevText : ''}</span></div></div></div>`;
+  }
+  function chart(id, cfg) { charts[id] && charts[id].destroy(); charts[id] = new Chart(document.getElementById(id), cfg); return charts[id]; }
+  const baseOpts = (extra) => Object.assign({ responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { position: 'top', align: 'end' } } }, extra || {});
+
+  /* ---------- filters (kept in the address so a link reopens the same report) ---------- */
+  function presetRange(p) {
+    const t = new Date(), y = t.getFullYear(), m = t.getMonth(), d = new Date(t);
+    const back = n => { const x = new Date(t); x.setDate(x.getDate() - n); return x; };
+    switch (p) {
+      case 'today': return [t, t];
+      case 'yesterday': return [back(1), back(1)];
+      case '7d': return [back(6), t];
+      case '30d': return [back(29), t];
+      case '90d': return [back(89), t];
+      case 'this_month': return [new Date(y, m, 1), t];
+      case 'last_month': return [new Date(y, m - 1, 1), new Date(y, m, 0)];
+      case 'this_year': return [new Date(y, 0, 1), t];
+      case 'last_year': return [new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)];
+    }
+    return null;
+  }
+  function applyPreset() {
+    const r = presetRange($('#rpPreset').val());
+    if (r) { $('#rpStart').val(iso(r[0])); $('#rpEnd').val(iso(r[1])); }
+  }
+  function params(withGroup = true) {
+    const p = new URLSearchParams();
+    const set = (k, v) => { if (v) p.set(k, v); };
+    set('start', $('#rpStart').val()); set('end', $('#rpEnd').val()); set('site_id', $('#rpSite').val());
+    if (tab !== 'network') { set('plan_id', $('#rpPlan').val()); set('seller_id', $('#rpSeller').val()); }
+    if (withGroup && $('#rpGroup').val() !== 'auto') p.set('group', $('#rpGroup').val());
+    return p;
+  }
+  function saveState() {
+    const p = params();
+    p.set('preset', $('#rpPreset').val());
+    history.replaceState(null, '', location.pathname + '?' + p.toString() + '#' + tab);
+  }
+  function restoreState() {
+    const preset = $q.get('preset') || '30d';
+    $('#rpPreset').val(preset);
+    if (preset === 'custom' && $q.get('start')) { $('#rpStart').val($q.get('start')); $('#rpEnd').val($q.get('end') || ''); }
+    else applyPreset();
+    if ($q.get('group')) $('#rpGroup').val($q.get('group'));
+  }
+
+  /* ---------- financial ---------- */
+  function renderFinancial(d) {
+    cur = d.currency; const k = d.kpis, g = d.period.group;
+    let html = kpi('success', 'fa-coins', 'Gross revenue', money(k.revenue.value), k.revenue, money(k.revenue.previous));
+    if (k.net) html += kpi('info', 'fa-wallet', 'Net revenue', money(k.net.value), k.net, money(k.net.previous));
+    html += kpi('purple', 'fa-ticket-alt', 'Vouchers sold', num(k.sales.value), k.sales, num(k.sales.previous)) +
+      kpi('neutral', 'fa-receipt', 'Average sale', money(k.avg_sale.value), k.avg_sale, money(k.avg_sale.previous)) +
+      kpi('warning', 'fa-mobile-alt', 'Unique devices', num(k.devices.value), k.devices, num(k.devices.previous)) +
+      kpi('info', 'fa-exchange-alt', 'Data used', MV.bytes(k.bytes.value), k.bytes, MV.bytes(k.bytes.previous));
+    $('#finKpis').html(html);
+    $('#finTrendSub').text(d.best_bucket ? `best: ${bucketLong(d.best_bucket.key, g)} · ${money(d.best_bucket.revenue)}` : '');
+
+    const ctx = document.getElementById('cRevenue').getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, 300);
+    grad.addColorStop(0, 'rgba(34,197,94,.55)'); grad.addColorStop(1, 'rgba(34,197,94,.04)');
+    chart('cRevenue', { type: 'bar', data: { labels: d.series.map(x => bucketLabel(x.key, g)), datasets: [
+        { label: 'Revenue', data: d.series.map(x => x.revenue), backgroundColor: grad, borderColor: C.brand, borderWidth: { top: 2 }, borderRadius: 5, borderSkipped: 'bottom', yAxisID: 'y', order: 3 },
+        { label: 'Previous period', type: 'line', data: d.series.map(x => x.previous_revenue), borderColor: MV.cssVar('--fg-subtle'), borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, tension: .3, yAxisID: 'y', order: 2 },
+        { label: 'Vouchers sold', type: 'line', data: d.series.map(x => x.count), borderColor: C.sky, backgroundColor: C.sky, borderWidth: 2, pointRadius: d.series.length > 40 ? 0 : 2.5, tension: .35, yAxisID: 'y1', order: 1 }] },
+      options: baseOpts({ plugins: { legend: { position: 'top', align: 'end', reverse: true }, tooltip: { callbacks: {
+          title: items => bucketLong(d.series[items[0].dataIndex].key, g),
+          label: c => c.dataset.yAxisID === 'y' ? ` ${c.dataset.label}: ${money(c.raw)}` : ` ${c.dataset.label}: ${num(c.raw)}` } } },
+        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } },
+          y: { beginAtZero: true, border: { display: false }, ticks: { callback: v => nf.format(v) } },
+          y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, border: { display: false }, ticks: { precision: 0 } } } }) });
+
+    const plans = d.by_plan, colors = plans.map((p, i) => p.color || MV.PALETTE[i % MV.PALETTE.length]);
+    chart('cPlanMix', { type: 'doughnut', data: { labels: plans.map(p => p.name), datasets: [{ data: plans.map(p => p.revenue), backgroundColor: colors, borderColor: MV.cssVar('--surface'), borderWidth: 3, hoverOffset: 6 }] },
+      options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'bottom' },
+        tooltip: { callbacks: { label: c => ` ${c.label}: ${money(c.raw)} (${plans[c.dataIndex].share}%)` } } } },
+      plugins: [{ id: 'center', afterDraw(ch) {
+        const { ctx: x, chartArea: a } = ch; if (!a) return;
+        x.save(); x.textAlign = 'center'; x.fillStyle = MV.cssVar('--fg-muted'); x.font = '500 11px ' + MV.cssVar('--font-sans');
+        const cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2;
+        x.fillText('TOTAL', cx, cy - 10); x.fillStyle = MV.cssVar('--fg'); x.font = '600 15px ' + MV.cssVar('--font-mono');
+        x.fillText(money(k.revenue.value), cx, cy + 10); x.restore(); } }] });
+
+    const max = Math.max(1, ...plans.map(p => p.share));
+    $('#finPlans').html(plans.length ? `<table class="table table-hover table-sm mb-0 rp-table"><thead class="thead-light"><tr>
+        <th>Plan</th><th class="num">Sold</th><th class="num">Revenue</th><th style="width:22%">Share</th><th class="num">Avg sale</th><th class="num">Avg data</th><th class="num">Devices</th></tr></thead><tbody>` +
+      plans.map((p, i) => `<tr><td><span class="rp-dot" style="background:${MV.esc(colors[i])}"></span>${MV.esc(p.name)}</td><td class="num">${num(p.count)}</td>
+        <td class="num font-weight-bold">${money(p.revenue)}</td><td><div class="d-flex align-items-center" style="gap:.5rem"><div class="rp-bar flex-grow-1"><span style="width:${p.share / max * 100}%;background:${MV.esc(colors[i])}"></span></div><small class="text-monospace">${p.share}%</small></div></td>
+        <td class="num">${money(p.avg_sale)}</td><td class="num">${MV.bytes(p.avg_bytes)}</td><td class="num">${num(p.devices)}</td></tr>`).join('') +
+      `</tbody><tfoot><tr class="font-weight-bold"><td>Total</td><td class="num">${num(k.sales.value)}</td><td class="num">${money(k.revenue.value)}</td><td></td><td class="num">${money(k.avg_sale.value)}</td><td class="num"></td><td class="num">${num(k.devices.value)}</td></tr></tfoot></table>`
+      : '<div class="rp-empty"><i class="fas fa-receipt fa-2x mb-2 d-block"></i>No sales in this period.</div>');
+
+    chart('cSites', { type: 'bar', data: { labels: d.by_site.map(s => s.name), datasets: [{ label: 'Revenue', data: d.by_site.map(s => s.revenue), backgroundColor: C.sky, borderRadius: 5, maxBarThickness: 26 }] },
+      options: baseOpts({ indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${money(c.raw)} · ${num(d.by_site[c.dataIndex].count)} sold · ${d.by_site[c.dataIndex].share}%` } } },
+        scales: { x: { beginAtZero: true, border: { display: false }, ticks: { callback: v => nf.format(v) } }, y: { grid: { display: false } } } }) });
+
+    // heatmap
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], hm = d.heatmap, hmax = Math.max(1, ...hm.flat());
+    let cells = '<div></div>' + Array.from({ length: 24 }, (_, h) => `<div class="h">${h % 3 === 0 ? String(h).padStart(2, '0') : ''}</div>`).join('');
+    hm.forEach((row, wd) => {
+      cells += `<div class="d">${days[wd]}</div>` + row.map((n, h) => {
+        const a = n ? Math.round(18 + n / hmax * 82) : 0;
+        return `<div class="c" title="${days[wd]} ${String(h).padStart(2, '0')}:00 · ${n} sale${n === 1 ? '' : 's'}" style="${n ? `background:color-mix(in srgb, ${C.brand} ${a}%, var(--surface-3))` : ''}"></div>`;
+      }).join('');
+    });
+    $('#finHeat').html(cells);
+    $('#heatLegend').html('fewer ' + [0, 30, 55, 80, 100].map(a => `<i style="background:${a ? `color-mix(in srgb, ${C.brand} ${a}%, var(--surface-3))` : 'var(--surface-3)'}"></i>`).join('') + ' more');
+    let peak = null; hm.forEach((row, wd) => row.forEach((n, h) => { if (n && (!peak || n > peak.n)) peak = { n, wd, h }; }));
+    $('#heatNote').html(peak ? `Busiest slot: <b>${days[peak.wd]} ${String(peak.h).padStart(2, '0')}:00–${String((peak.h + 1) % 24).padStart(2, '0')}:00</b> (${peak.n} sales). Times are in ${MV.esc(d.period.timezone)}.` : 'No sales in this period.');
+
+    // stock
+    const inv = d.inventory;
+    $('#finStock').html(`<div class="d-flex justify-content-between mb-3">
+        <div><div class="kpi-label">Unsold stock</div><div class="rp-big">${num(inv.unused_count)}</div><small class="text-muted">vouchers worth ${money(inv.unused_value)}</small></div>
+        <div class="text-right"><div class="kpi-label">Stock cover</div>
+          <div class="rp-big ${inv.cover_days !== null && inv.cover_days < 3 ? 'text-danger' : ''}">${inv.cover_days === null ? '—' : inv.cover_days < 1 ? '&lt; 1 day' : num(Math.floor(inv.cover_days)) + ' day' + (Math.floor(inv.cover_days) === 1 ? '' : 's')}</div>
+          <small class="text-muted">at ${inv.daily_rate.toLocaleString(undefined, { maximumFractionDigits: 1 })} sales/day</small></div></div>
+      ${inv.cover_days !== null && inv.cover_days < 3 ? '<div class="alert alert-warning py-2 small mb-3"><i class="fas fa-exclamation-triangle mr-1"></i>Stock runs out within 3 days at this pace. Generate a new batch.</div>' : ''}
+      <div class="small text-muted mb-3">${num(inv.generated)} generated and ${num(inv.activated)} first used in this period.</div>
+      ${inv.by_plan.length ? `<table class="table table-sm mb-0 rp-table"><thead><tr><th>Unsold by plan</th><th class="num">Vouchers</th><th class="num">Value</th></tr></thead><tbody>` +
+        inv.by_plan.map(s => `<tr><td><span class="rp-dot" style="background:${MV.esc(s.color || '#64748b')}"></span>${MV.esc(s.plan)}</td><td class="num">${num(s.count)}</td><td class="num">${money(s.value)}</td></tr>`).join('') + '</tbody></table>'
+        : '<div class="text-muted small">No unsold vouchers. Generate a new batch before stock runs out.</div>'}`);
+
+    if (d.by_seller) {
+      $('#finSellers').html(d.by_seller.length ? `<table class="table table-hover table-sm mb-0 rp-table"><thead class="thead-light"><tr>
+          <th>Seller</th><th>Role</th><th class="num">Sold</th><th class="num">Gross</th><th class="num">Commission</th><th class="num">Net to you</th><th style="width:18%">Share</th></tr></thead><tbody>` +
+        d.by_seller.map(s => `<tr><td class="font-weight-bold">${MV.esc(s.name)}</td><td>${s.role ? MV.badge(s.role) : ''}</td><td class="num">${num(s.count)}</td>
+          <td class="num">${money(s.revenue)}</td><td class="num">${money(s.commission)}</td><td class="num font-weight-bold">${money(s.net)}</td>
+          <td><div class="d-flex align-items-center" style="gap:.5rem"><div class="rp-bar flex-grow-1"><span style="width:${s.share}%"></span></div><small class="text-monospace">${s.share}%</small></div></td></tr>`).join('') +
+        '</tbody></table>' : '<div class="rp-empty">No sales in this period.</div>');
+    }
+  }
+
+  /* ---------- network ---------- */
+  function renderNetwork(d) {
+    const k = d.kpis, g = d.period.group, labels = d.series.map(x => bucketLabel(x.key, g));
+    const since = utcDate(d.history_since);
+    const periodStart = new Date(d.period.start + 'T00:00');
+    $('#netNotice').html(!since
+      ? `<div class="callout callout-info"><i class="fas fa-info-circle text-info mr-2"></i><b class="text-body">Router history has just started.</b> The server records availability, CPU, memory and users online every ${d.sample_minutes} min. These charts fill in as data comes in.</div>`
+      : since > periodStart ? `<div class="callout callout-info small mb-3"><i class="fas fa-info-circle text-info mr-2"></i>Router history is available from <b class="text-body">${since.toLocaleString()}</b>, sampled every ${d.sample_minutes} min. Earlier dates have no health data.</div>` : '');
+    const peakAt = utcDate(k.users_peak.at);
+    $('#netKpis').html(
+      kpi(k.uptime.value === null ? 'neutral' : k.uptime.value >= 99.5 ? 'success' : k.uptime.value >= 95 ? 'warning' : 'danger', 'fa-heartbeat', 'Availability',
+        k.uptime.value === null ? '—' : pct(k.uptime.value, 2), k.uptime, k.uptime.previous === null ? '' : pct(k.uptime.previous, 2), { points: true }) +
+      kpi('info', 'fa-users', 'Peak users online', num(k.users_peak.value), k.users_peak, peakAt ? 'at ' + peakAt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '', { note: true }) +
+      kpi('purple', 'fa-microchip', 'Average CPU', pct(k.cpu_avg.value), k.cpu_avg, pct(k.cpu_avg.previous), { invert: true }) +
+      kpi('success', 'fa-exchange-alt', 'Data used', MV.bytes(k.bytes.value), k.bytes, MV.bytes(k.bytes.previous)) +
+      kpi(k.critical.value ? 'danger' : 'neutral', 'fa-shield-alt', 'Security events', num(k.events.value), k.events, `${num(k.critical.value)} critical`, { invert: true, note: true }) +
+      kpi(k.routers.online < k.routers.total ? 'danger' : 'success', 'fa-server', 'Routers online now', `${k.routers.online}/${k.routers.total}`, null, ''));
+    $('#netKpis .kpi-sub').last().html(k.routers.online < k.routers.total ? `<span class="text-danger">${k.routers.total - k.routers.online} offline</span>` : '<i class="fas fa-check-circle text-success"></i> all reachable');
+
+    const tipTitle = items => bucketLong(d.series[items[0].dataIndex].key, g);
+    chart('cUsers', { type: 'bar', data: { labels, datasets: [
+        { label: 'Peak', data: d.series.map(x => x.users_peak), backgroundColor: 'rgba(14,165,233,.35)', borderColor: C.sky, borderWidth: { top: 2 }, borderRadius: 4, borderSkipped: 'bottom', order: 2 },
+        { label: 'Average', type: 'line', data: d.series.map(x => x.users_avg), borderColor: C.brand, backgroundColor: C.brand, borderWidth: 2, pointRadius: 0, tension: .35, order: 1 }] },
+      options: baseOpts({ plugins: { legend: { position: 'top', align: 'end' }, tooltip: { callbacks: { title: tipTitle } } },
+        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } }, y: { beginAtZero: true, border: { display: false }, ticks: { precision: 0 } } } }) });
+
+    // zoom to the data: 98–100 % is the interesting range on a healthy network
+    const avail = d.series.map(x => x.availability), availMin = Math.min(100, ...avail.filter(v => v !== null));
+    chart('cAvail', { type: 'line', data: { labels, datasets: [{ label: 'Availability %', data: avail, borderColor: C.brand, backgroundColor: 'rgba(34,197,94,.12)', fill: 'start', borderWidth: 2, pointRadius: 0, tension: .25, spanGaps: true }] },
+      options: baseOpts({ plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitle, label: c => ` ${c.raw === null ? 'no data' : c.raw.toFixed(2) + '%'}` } } },
+        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 16 } },
+          y: { min: Math.max(0, Math.floor(availMin - Math.max(1, (100 - availMin) * .5))), max: 100, border: { display: false }, ticks: { callback: v => v + '%' } } } }) });
+
+    chart('cCpu', { type: 'line', data: { labels, datasets: d.cpu.slice(0, 8).map((r, i) => ({ label: r.router, data: r.values, borderColor: MV.PALETTE[i % MV.PALETTE.length], backgroundColor: MV.PALETTE[i % MV.PALETTE.length], borderWidth: 2, pointRadius: 0, tension: .3, spanGaps: true })) },
+      options: baseOpts({ plugins: { legend: { position: 'top', align: 'end' }, tooltip: { callbacks: { title: tipTitle, label: c => ` ${c.dataset.label}: ${c.raw === null ? '—' : c.raw + '%'}` } } },
+        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 16 } }, y: { min: 0, suggestedMax: 100, border: { display: false }, ticks: { callback: v => v + '%' } } } }) });
+
+    // one unit for the whole axis (GB or MB) so ticks read 2, 4, 6 GB rather than 953.7 MB
+    const dmax = Math.max(0, ...d.series.map(x => x.download + x.upload));
+    const [udiv, uname] = dmax >= 2 ** 30 ? [2 ** 30, 'GB'] : dmax >= 2 ** 20 ? [2 ** 20, 'MB'] : [2 ** 10, 'KB'];
+    chart('cData', { type: 'bar', data: { labels, datasets: [
+        { label: 'Download', data: d.series.map(x => x.download / udiv), raw: d.series.map(x => x.download), backgroundColor: C.brand, borderRadius: 3, stack: 'd' },
+        { label: 'Upload', data: d.series.map(x => x.upload / udiv), raw: d.series.map(x => x.upload), backgroundColor: C.violet, borderRadius: 3, stack: 'd' }] },
+      options: baseOpts({ plugins: { legend: { position: 'top', align: 'end' }, tooltip: { callbacks: { title: tipTitle, label: c => ` ${c.dataset.label}: ${MV.bytes(c.dataset.raw[c.dataIndex])}` } } },
+        scales: { x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } },
+          y: { stacked: true, beginAtZero: true, border: { display: false }, title: { display: true, text: uname }, ticks: { callback: v => nf.format(v) } } } }) });
+
+    const sla = v => v === null ? '' : v >= 99.5 ? 'var(--brand)' : v >= 95 ? 'var(--warning-solid, #f59e0b)' : 'var(--danger)';
+    $('#netRouters').html(d.routers.length ? `<table class="table table-hover table-sm mb-0 rp-table"><thead class="thead-light"><tr>
+        <th>Router</th><th>Role</th><th>Now</th><th style="width:20%">Availability</th><th class="num">Avg CPU</th><th class="num">Peak CPU</th><th class="num">Avg memory</th><th class="num">Peak users</th><th>Last seen</th></tr></thead><tbody>` +
+      d.routers.map(r => `<tr><td><div class="font-weight-bold">${MV.esc(r.name)}</div><small class="text-muted">${MV.esc(r.site)}${r.model ? ' · ' + MV.esc(r.model) : ''}</small></td>
+        <td>${MV.badge(r.role)}</td><td>${MV.badge(r.status)}</td>
+        <td>${r.uptime === null ? '<small class="text-muted">no data yet</small>' : `<div class="d-flex align-items-center" style="gap:.5rem"><div class="rp-bar flex-grow-1"><span style="width:${r.uptime}%;background:${sla(r.uptime)}"></span></div><small class="text-monospace">${pct(r.uptime, 2)}</small></div>`}</td>
+        <td class="num">${pct(r.cpu_avg)}</td><td class="num">${r.cpu_max === null ? '—' : r.cpu_max + '%'}</td><td class="num">${pct(r.mem_avg)}</td><td class="num">${num(r.users_peak)}</td>
+        <td><small class="text-muted">${r.last_seen ? MV.dt(r.last_seen) : '—'}</small></td></tr>`).join('') + '</tbody></table>'
+      : '<div class="rp-empty"><i class="fas fa-server fa-2x mb-2 d-block"></i>No routers in this selection.</div>');
+
+    $('#secSub').text(`kept ${d.security_retention_days} days`);
+    chart('cSec', { type: 'bar', data: { labels, datasets: [
+        { label: 'Critical', data: d.series.map(x => x.critical), backgroundColor: C.red, stack: 's', borderRadius: 2 },
+        { label: 'Warning', data: d.series.map(x => x.warning), backgroundColor: C.amber, stack: 's', borderRadius: 2 },
+        { label: 'Info', data: d.series.map(x => x.info), backgroundColor: C.sky, stack: 's', borderRadius: 2 }] },
+      options: baseOpts({ plugins: { legend: { position: 'top', align: 'end' }, tooltip: { callbacks: { title: tipTitle } } },
+        scales: { x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } }, y: { stacked: true, beginAtZero: true, border: { display: false }, ticks: { precision: 0 } } } }) });
+
+    const list = (rows, name) => rows.length ? `<table class="table table-sm mb-0 rp-table"><tbody>` + rows.map(r => `<tr><td>${name(r)}</td><td class="num">${num(r.count)}</td></tr>`).join('') + '</tbody></table>' : '<div class="px-3 py-2 text-muted small">None in this period.</div>';
+    $('#netThreats').html(`<div class="px-3 pt-3 kpi-label">Threat types</div>${list(d.top_threats, r => MV.esc(r.label))}
+      <div class="px-3 pt-3 kpi-label">Top sources</div>${list(d.top_sources, r => `<span class="text-monospace">${MV.esc(r.source)}</span>`)}`);
+  }
+
+  /* ---------- bandwidth ---------- */
+  // one unit for a whole axis (GB or MB) so ticks read 2, 4, 6 GB rather than 953.7 MB
+  const byteUnit = max => max >= 2 ** 30 ? [2 ** 30, 'GB'] : max >= 2 ** 20 ? [2 ** 20, 'MB'] : [2 ** 10, 'KB'];
+  const shareBar = (share, color) => `<div class="d-flex align-items-center" style="gap:.5rem"><div class="rp-bar flex-grow-1"><span style="width:${share}%;${color ? 'background:' + MV.esc(color) : ''}"></span></div><small class="text-monospace">${share}%</small></div>`;
+
+  function renderBandwidth(d) {
+    const k = d.kpis, g = d.period.group, labels = d.series.map(x => bucketLabel(x.key, g));
+    if (d.currency) cur = d.currency;
+    const since = utcDate(d.history_since), periodStart = new Date(d.period.start + 'T00:00');
+    $('#bwNotice').html(!since
+      ? '<div class="callout callout-info"><i class="fas fa-info-circle text-info mr-2"></i><b class="text-body">Bandwidth history has just started.</b> Each enforcement pass records how much data every voucher used since the last one. These charts fill in as vouchers are used.</div>'
+      : since > periodStart ? `<div class="callout callout-info small mb-3"><i class="fas fa-info-circle text-info mr-2"></i>Hourly bandwidth history is available from <b class="text-body">${since.toLocaleDateString()}</b> and kept ${d.retention_days} days. Data used before that is counted on the day of first login.</div>` : '');
+    const busyAt = utcDate(k.busiest_hour.at);
+    let html = kpi('success', 'fa-exchange-alt', 'Data used', MV.bytes(k.bytes.value), k.bytes, MV.bytes(k.bytes.previous)) +
+      kpi('info', 'fa-download', 'Download', MV.bytes(k.download.value), k.download, MV.bytes(k.download.previous)) +
+      kpi('purple', 'fa-upload', 'Upload', MV.bytes(k.upload.value), k.upload, MV.bytes(k.upload.previous)) +
+      kpi('warning', 'fa-ticket-alt', 'Vouchers online', num(k.vouchers.value), k.vouchers, num(k.vouchers.previous)) +
+      kpi('neutral', 'fa-user', 'Per voucher', MV.bytes(k.avg_per_voucher.value), k.avg_per_voucher, MV.bytes(k.avg_per_voucher.previous));
+    html += k.revenue_per_gb
+      ? kpi('success', 'fa-coins', 'Revenue per GB', money(k.revenue_per_gb.value), k.revenue_per_gb, money(k.revenue_per_gb.previous))
+      : kpi('info', 'fa-tachometer-alt', 'Busiest hour', k.busiest_hour.mbps + ' Mbps', null, '');
+    $('#bwKpis').html(html);
+    if (!k.revenue_per_gb) $('#bwKpis .kpi-sub').last().html(busyAt ? `<span class="rp-prev ml-0">avg, ${busyAt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</span>` : '');
+    $('#bwTrendSub').text(busyAt ? `busiest hour: ${busyAt.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} · ${MV.bytes(k.busiest_hour.bytes)} · ${k.busiest_hour.mbps} Mbps average` : '');
+
+    const [udiv, uname] = byteUnit(Math.max(0, ...d.series.map(x => Math.max(x.download + x.upload, x.previous))));
+    const tipTitle = items => bucketLong(d.series[items[0].dataIndex].key, g);
+    chart('cBwTrend', { type: 'bar', data: { labels, datasets: [
+        { label: 'Download', data: d.series.map(x => x.download / udiv), raw: d.series.map(x => x.download), backgroundColor: C.brand, borderRadius: 3, stack: 'd', order: 2 },
+        { label: 'Upload', data: d.series.map(x => x.upload / udiv), raw: d.series.map(x => x.upload), backgroundColor: C.violet, borderRadius: 3, stack: 'd', order: 2 },
+        { label: 'Previous period', type: 'line', data: d.series.map(x => x.previous / udiv), raw: d.series.map(x => x.previous), borderColor: MV.cssVar('--fg-subtle'), borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, tension: .3, order: 1 }] },
+      options: baseOpts({ plugins: { legend: { position: 'top', align: 'end' }, tooltip: { callbacks: { title: tipTitle, label: c => ` ${c.dataset.label}: ${MV.bytes(c.dataset.raw[c.dataIndex])}` } } },
+        scales: { x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } },
+          y: { stacked: true, beginAtZero: true, border: { display: false }, title: { display: true, text: uname }, ticks: { callback: v => nf.format(v) } } } }) });
+
+    const plans = d.by_plan, colors = plans.map((p, i) => p.color || MV.PALETTE[i % MV.PALETTE.length]);
+    chart('cBwPlans', { type: 'doughnut', data: { labels: plans.map(p => p.name), datasets: [{ data: plans.map(p => p.bytes), backgroundColor: colors, borderColor: MV.cssVar('--surface'), borderWidth: 3, hoverOffset: 6 }] },
+      options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'bottom' },
+        tooltip: { callbacks: { label: c => ` ${c.label}: ${MV.bytes(c.raw)} (${plans[c.dataIndex].share}%)` } } } },
+      plugins: [{ id: 'center', afterDraw(ch) {
+        const { ctx: x, chartArea: a } = ch; if (!a) return;
+        x.save(); x.textAlign = 'center'; x.fillStyle = MV.cssVar('--fg-muted'); x.font = '500 11px ' + MV.cssVar('--font-sans');
+        const cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2;
+        x.fillText('TOTAL', cx, cy - 10); x.fillStyle = MV.cssVar('--fg'); x.font = '600 15px ' + MV.cssVar('--font-mono');
+        x.fillText(MV.bytes(k.bytes.value), cx, cy + 10); x.restore(); } }] });
+
+    const [sdiv, sname] = byteUnit(Math.max(0, ...d.by_site.map(s => s.bytes)));
+    chart('cBwSites', { type: 'bar', data: { labels: d.by_site.map(s => s.name), datasets: [{ label: 'Data', data: d.by_site.map(s => s.bytes / sdiv), backgroundColor: C.sky, borderRadius: 5, maxBarThickness: 26 }] },
+      options: baseOpts({ indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${MV.bytes(d.by_site[c.dataIndex].bytes)} · ${num(d.by_site[c.dataIndex].vouchers)} vouchers · ${d.by_site[c.dataIndex].share}%` } } },
+        scales: { x: { beginAtZero: true, border: { display: false }, title: { display: true, text: sname }, ticks: { callback: v => nf.format(v) } }, y: { grid: { display: false } } } }) });
+
+    // heatmap of data volume
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], hm = d.heatmap, hmax = Math.max(1, ...hm.flat());
+    let cells = '<div></div>' + Array.from({ length: 24 }, (_, h) => `<div class="h">${h % 3 === 0 ? String(h).padStart(2, '0') : ''}</div>`).join('');
+    hm.forEach((row, wd) => {
+      cells += `<div class="d">${days[wd]}</div>` + row.map((n, h) => {
+        const a = n ? Math.round(18 + n / hmax * 82) : 0;
+        return `<div class="c" title="${days[wd]} ${String(h).padStart(2, '0')}:00 · ${MV.bytes(n)}" style="${n ? `background:color-mix(in srgb, ${C.sky} ${a}%, var(--surface-3))` : ''}"></div>`;
+      }).join('');
+    });
+    $('#bwHeat').html(cells);
+    $('#bwHeatLegend').html('less ' + [0, 30, 55, 80, 100].map(a => `<i style="background:${a ? `color-mix(in srgb, ${C.sky} ${a}%, var(--surface-3))` : 'var(--surface-3)'}"></i>`).join('') + ' more');
+    let peak = null; hm.forEach((row, wd) => row.forEach((n, h) => { if (n && (!peak || n > peak.n)) peak = { n, wd, h }; }));
+    $('#bwHeatNote').html(peak ? `Heaviest slot: <b>${days[peak.wd]} ${String(peak.h).padStart(2, '0')}:00–${String((peak.h + 1) % 24).padStart(2, '0')}:00</b> (${MV.bytes(peak.n)} in total over the period). Times are in ${MV.esc(d.period.timezone)}.` : 'No data used in this period.');
+
+    const money_ = plans.some(p => p.revenue !== undefined);
+    $('#bwPlans').html(plans.length ? `<table class="table table-hover table-sm mb-0 rp-table"><thead class="thead-light"><tr>
+        <th>Plan</th><th class="num">Download</th><th class="num">Upload</th><th class="num">Total</th><th style="width:18%">Share</th><th class="num">Vouchers</th><th class="num">Per voucher</th><th class="num">Quota</th>
+        ${money_ ? '<th class="num">Revenue</th><th class="num">Revenue / GB</th>' : ''}</tr></thead><tbody>` +
+      plans.map((p, i) => `<tr><td><span class="rp-dot" style="background:${MV.esc(colors[i])}"></span>${MV.esc(p.name)}</td>
+        <td class="num">${MV.bytes(p.download)}</td><td class="num">${MV.bytes(p.upload)}</td><td class="num font-weight-bold">${MV.bytes(p.bytes)}</td>
+        <td>${shareBar(p.share, colors[i])}</td><td class="num">${num(p.vouchers)}</td><td class="num">${MV.bytes(p.avg_bytes)}</td>
+        <td class="num">${p.quota_mb ? MV.bytes(p.quota_mb * 2 ** 20) + ` <small class="text-muted">(${Math.round(p.avg_bytes / (p.quota_mb * 2 ** 20) * 100)}% used)</small>` : '<small class="text-muted">unlimited</small>'}</td>
+        ${money_ ? `<td class="num">${money(p.revenue)}</td><td class="num">${p.revenue_per_gb === null ? '—' : money(p.revenue_per_gb)}</td>` : ''}</tr>`).join('') + '</tbody></table>'
+      : '<div class="rp-empty"><i class="fas fa-exchange-alt fa-2x mb-2 d-block"></i>No data used in this period.</div>');
+
+    const vmax = Math.max(1, ...d.top_vouchers.map(v => v.bytes));
+    $('#bwVouchers').html(d.top_vouchers.length ? `<table class="table table-hover table-sm mb-0 rp-table"><thead class="thead-light"><tr>
+        <th>Voucher</th><th>Plan</th><th style="width:24%">Data</th><th class="num">Down / Up</th><th class="num">Hours online</th></tr></thead><tbody>` +
+      d.top_vouchers.map((v, i) => `<tr><td><span class="rp-rank">${i + 1}</span><span class="text-monospace font-weight-bold">${MV.esc(v.code)}</span>
+          <div class="small text-muted">${MV.esc(v.site)}${v.mac ? ' · <span class="text-monospace">' + MV.esc(v.mac) + '</span>' : ''}</div></td>
+        <td>${MV.esc(v.plan)}</td>
+        <td><div class="d-flex align-items-center" style="gap:.5rem"><div class="rp-bar flex-grow-1"><span style="width:${v.bytes / vmax * 100}%;background:${C.sky}"></span></div><small class="text-monospace">${MV.bytes(v.bytes)}</small></div></td>
+        <td class="num"><small>${MV.bytes(v.download)} / ${MV.bytes(v.upload)}</small></td><td class="num">${num(v.hours_active)}</td></tr>`).join('') + '</tbody></table>'
+      : '<div class="rp-empty">No data used in this period.</div>');
+
+    $('#bwDevices').html(d.top_devices.length ? `<table class="table table-hover table-sm mb-0 rp-table"><thead class="thead-light"><tr>
+        <th>Device (MAC)</th><th class="num">Data</th><th class="num">Vouchers</th></tr></thead><tbody>` +
+      d.top_devices.map((v, i) => `<tr><td><span class="rp-rank">${i + 1}</span><span class="text-monospace">${MV.esc(v.mac)}</span></td>
+        <td class="num font-weight-bold">${MV.bytes(v.bytes)}</td><td class="num">${num(v.vouchers)}</td></tr>`).join('') + '</tbody></table>'
+      : '<div class="rp-empty">No device is linked to a voucher yet. Devices are recorded when a plan locks the voucher to the first device.</div>');
+
+    $('#bwSellersRow').toggleClass('d-none', !d.by_seller);
+    if (d.by_seller) {
+      $('#bwSellers').html(d.by_seller.length ? `<table class="table table-hover table-sm mb-0 rp-table"><thead class="thead-light"><tr>
+          <th>Seller</th><th class="num">Vouchers</th><th class="num">Download</th><th class="num">Upload</th><th class="num">Total</th><th class="num">Per voucher</th><th style="width:20%">Share</th></tr></thead><tbody>` +
+        d.by_seller.map(s => `<tr><td class="font-weight-bold">${MV.esc(s.name)}</td><td class="num">${num(s.vouchers)}</td>
+          <td class="num">${MV.bytes(s.download)}</td><td class="num">${MV.bytes(s.upload)}</td><td class="num font-weight-bold">${MV.bytes(s.bytes)}</td>
+          <td class="num">${MV.bytes(s.avg_bytes)}</td><td>${shareBar(s.share)}</td></tr>`).join('') + '</tbody></table>'
+        : '<div class="rp-empty">No data used in this period.</div>');
+    }
+  }
+
+  /* ---------- loading ---------- */
+  let seq = 0;
+  async function load() {
+    const mine = ++seq;
+    saveState();
+    const p = params();
+    const s = $('#rpStart').val(), e = $('#rpEnd').val();
+    $('#rpCompare').text(s && e ? `Compared with the ${Math.round((new Date(e) - new Date(s)) / 864e5) + 1} days before ${fmtDay(s, { month: 'short', day: 'numeric', year: 'numeric' })}.` : '');
+    $('.rp-fin').toggle(tab !== 'network');
+    $('.rp-net-only').prop('disabled', tab === 'financial');
+    if (tab === 'financial' && $('#rpGroup').val() === 'hour') $('#rpGroup').val('auto');
+    $('.rp-pane').addClass('d-none').removeClass('active');
+    $('#pane-' + tab).removeClass('d-none').addClass('active');
+    $('.rp-tabs .nav-link').removeClass('active').filter(`[data-tab="${tab}"]`).addClass('active');
+    $('#pane-' + tab).css('opacity', .55);
+    try {
+      const d = await MV.api('GET', `/api/v1/reports/${tab}?` + p.toString());
+      if (mine !== seq) return;
+      if (tab === 'financial') { fin = d; renderFinancial(d); }
+      else if (tab === 'bandwidth') { bw = d; renderBandwidth(d); }
+      else { net = d; renderNetwork(d); }
+      const site = $('#rpSite option:selected').text();
+      $('#rpPrintTitle').text(TITLES[tab] + ' · ' + (MV.settings.company_name || ''));
+      $('#rpPrintMeta').text(`${fmtDay(d.period.start, { day: 'numeric', month: 'long', year: 'numeric' })} – ${fmtDay(d.period.end, { day: 'numeric', month: 'long', year: 'numeric' })} · ${site} · generated ${new Date().toLocaleString()}`);
+    } catch (err) { MV.fail(err); }
+    finally { if (mine === seq) $('#pane-' + tab).css('opacity', 1); }
+  }
+
+  async function downloadCsv() {
+    try {
+      const r = await fetch(`/api/v1/reports/${tab}.csv?` + params(false).toString(), { headers: { Authorization: 'Bearer ' + MV.token() } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
+      const name = (r.headers.get('content-disposition') || '').match(/filename="?([^"]+)"?/);
+      a.href = url; a.download = name ? name[1] : `${tab}-report.csv`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { MV.fail(e); }
+  }
+
+  $(document).on('mv:ready', async (ev, user) => {
+    me = user;
+    restoreState();
+    try { access = await MV.api('GET', '/api/v1/reports/access'); }
+    catch (e) { access = { financial: true }; MV.fail(e); }
+    $('.rp-tabs .nav-link').each(function () { if (!access[$(this).data('tab')]) $(this).parent().remove(); });
+    const open = ['financial', 'bandwidth', 'network'].filter(t => access[t]);
+    if (!open.length) { $('.rp-toolbar, .rp-tabs, .rp-pane, #rpCsv, #rpPrint').remove(); $('#rpNone').removeClass('d-none'); return; }
+    const wanted = (location.hash || '#').slice(1);
+    tab = open.includes(wanted) ? wanted : open[0];
+    try {
+      const [sites, plans] = await Promise.all([MV.sites(), MV.plans()]);
+      const allowed = me.role === 'super_admin' || me.role === 'admin' || !(me.allowed_site_ids || []).length ? sites : sites.filter(s => me.allowed_site_ids.includes(s.id));
+      await MV.fillSelect('#rpSite', allowed, 'name', 'id', allowed.length === sites.length ? 'All sites' : 'All my sites');
+      await MV.fillSelect('#rpPlan', plans, 'name', 'id', 'All plans');
+      if (MV.can('admin')) {
+        const users = await MV.api('GET', '/api/v1/users');
+        await MV.fillSelect('#rpSeller', users, u => u.username + (u.role === 'reseller' ? ' (reseller)' : ''), 'id', 'Everyone');
+      }
+      ['site_id', 'plan_id', 'seller_id'].forEach((k, i) => { if ($q.get(k)) $(['#rpSite', '#rpPlan', '#rpSeller'][i]).val($q.get(k)); });
+    } catch (e) { MV.fail(e); }
+    load();
+  });
+
+  $('#rpPreset').on('change', () => { applyPreset(); load(); });
+  $('#rpStart, #rpEnd').on('change', () => { $('#rpPreset').val('custom'); if ($('#rpStart').val() && $('#rpEnd').val()) load(); });
+  $('#rpSite, #rpPlan, #rpSeller, #rpGroup').on('change', load);
+  $('.rp-tabs').on('click', '.nav-link', function (e) { e.preventDefault(); tab = $(this).data('tab'); load(); });
+  $('#rpCsv').on('click', downloadCsv);
+  $('#rpPrint').on('click', () => window.print());
+  window.addEventListener('beforeprint', () => Object.values(charts).forEach(c => c.resize()));
+  window.addEventListener('afterprint', () => Object.values(charts).forEach(c => c.resize()));
+  $(document).on('mv:theme', () => { if (tab === 'financial' && fin) renderFinancial(fin); if (tab === 'bandwidth' && bw) renderBandwidth(bw); if (tab === 'network' && net) renderNetwork(net); });
+})();
+</script>
+{% endblock %}
