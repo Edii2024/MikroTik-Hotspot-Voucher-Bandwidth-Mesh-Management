@@ -1,0 +1,6 @@
+# Caddy gets and renews the Let's Encrypt certificate for this name automatically.
+# DNS for MV_DOMAIN must point at this server, and ports 80/443 must be open, before first start.
+{$MV_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8000
+}

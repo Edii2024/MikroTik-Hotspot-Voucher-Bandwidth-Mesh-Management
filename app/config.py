@@ -29,6 +29,8 @@ class Config:
     # Uploaded images (logos, portal backgrounds). Keep it on a persistent volume.
     UPLOAD_DIR: str = os.getenv("MV_UPLOAD_DIR", "./data/uploads")
     UPLOAD_MAX_MB: int = int(os.getenv("MV_UPLOAD_MAX_MB", "2"))
+    # Automatic and pre-restore backups (zip files). Keep it on a persistent volume.
+    BACKUP_DIR: str = os.getenv("MV_BACKUP_DIR", "./data/backups")
 
 
 @lru_cache

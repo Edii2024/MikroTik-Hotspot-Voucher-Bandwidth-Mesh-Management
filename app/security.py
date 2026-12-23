@@ -25,15 +25,30 @@ def verify_password(pw: str, hashed: str) -> bool:
         return False
 
 
-def create_token(user_id: int, role: str) -> str:
+def create_token(user_id: int, role: str, username: str) -> str:
     now = datetime.now(timezone.utc)
-    payload = {"sub": str(user_id), "role": role, "iat": now,
+    payload = {"sub": str(user_id), "usr": username, "role": role, "iat": now,
                "exp": now + timedelta(minutes=cfg.JWT_EXPIRE_MINUTES)}
     return jwt.encode(payload, cfg.SECRET_KEY, algorithm=ALGO)
 
 
 def decode_token(token: str) -> dict:
     return jwt.decode(token, cfg.SECRET_KEY, algorithms=[ALGO])
+
+
+def user_from_token(db, token: str):
+    """The User a token belongs to, or None. Raises on a bad/expired token.
+
+    The username must match as well as the id: after a backup restore the same id can
+    belong to a different account, and an old token must not carry over to it.
+    """
+    from app.models import User
+
+    payload = decode_token(token)
+    user = db.get(User, int(payload["sub"]))
+    if not user or payload.get("usr") != user.username:
+        return None
+    return user
 
 
 def _fernet() -> Fernet:

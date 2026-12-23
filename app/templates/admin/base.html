@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>{{ title }} · SuuLink Voucher Wifi</title>
+  {% include "admin/_icons.html" %}
   <script>
     /* apply the saved/OS theme before first paint (no flash) */
     (function () {
@@ -13,10 +14,9 @@
       document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     })();
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5.15.4/css/all.min.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/admin-lte@3.2/dist/css/adminlte.min.css">
+  <link rel="stylesheet" href="/static/vendor/fonts/fonts.css">
+  <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
+  <link rel="stylesheet" href="/static/vendor/adminlte/adminlte.min.css">
   <link rel="stylesheet" href="/static/admin.css">
   {% block head %}{% endblock %}
 </head>
@@ -45,6 +45,7 @@
         </a>
         <div class="dropdown-menu dropdown-menu-right">
           <a href="#" class="dropdown-item" id="mvChangePw"><i class="fas fa-key mr-2"></i> Change password</a>
+          <a href="/view/mobile" class="dropdown-item"><i class="fas fa-mobile-alt mr-2"></i> Mobile version</a>
           <div class="dropdown-divider"></div>
           <a href="#" class="dropdown-item text-danger" id="mvLogout"><i class="fas fa-sign-out-alt mr-2"></i> Log out</a>
         </div>
@@ -61,7 +62,7 @@
     <div class="sidebar">
       <nav class="mt-1" aria-label="Main">
         <ul class="nav nav-pills nav-sidebar flex-column nav-child-indent" data-widget="treeview" role="menu">
-          {% set icons = {'dashboard':'fa-th-large','vouchers':'fa-ticket-alt','plans':'fa-sliders-h','sites':'fa-server',
+          {% set icons = {'dashboard':'fa-th-large','reports':'fa-chart-bar','vouchers':'fa-ticket-alt','plans':'fa-sliders-h','sites':'fa-server',
             'mesh':'fa-project-diagram','devices':'fa-laptop-house','sessions':'fa-signal','security':'fa-shield-alt',
             'portal':'fa-paint-brush','users':'fa-users-cog','settings':'fa-cog','audit':'fa-history','guide':'fa-book-open'} %}
           {% set roles = {'plans':'operator','sites':'operator','mesh':'operator','devices':'operator','sessions':'operator',
@@ -102,9 +103,9 @@
   </div></div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/admin-lte@3.2/dist/js/adminlte.min.js"></script>
+<script src="/static/vendor/jquery.min.js"></script>
+<script src="/static/vendor/bootstrap.bundle.min.js"></script>
+<script src="/static/vendor/adminlte/adminlte.min.js"></script>
 <script src="/static/admin.js"></script>
 <script>
 $('#mvChangePw').on('click', e => { e.preventDefault(); MV.form({ title: 'Change password', size: 'modal-md',

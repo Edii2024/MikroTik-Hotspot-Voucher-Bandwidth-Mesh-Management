@@ -9,7 +9,11 @@ window.MV = (function () {
   function token() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
   function role() { try { return localStorage.getItem(ROLE_KEY) || 'operator'; } catch (e) { return 'operator'; } }
   function can(min) { return (LEVEL[role()] || 0) >= LEVEL[min]; }
-  function logout() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} location.href = '/admin/login'; }
+  // Signing out here also signs out the mobile app (same origin, shared session).
+  function logout() {
+    try { [TOKEN_KEY, ROLE_KEY, 'mv_user', 'mv_mobile_auth'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    location.href = '/admin/login';
+  }
 
   async function api(method, path, body) {
     const opts = { method, headers: { 'Authorization': 'Bearer ' + token() } };
@@ -275,7 +279,7 @@ window.MV = (function () {
     try {
       const [me, pub] = await Promise.all([api('GET', '/api/v1/auth/me'), fetch('/api/v1/public-settings').then(r => r.json())]);
       settings = pub;
-      try { localStorage.setItem(ROLE_KEY, me.role); } catch (e) {}
+      try { localStorage.setItem(ROLE_KEY, me.role); localStorage.setItem('mv_user', me.username); } catch (e) {}
       const who = me.full_name || me.username || '';
       $('#mvUser').text(who);
       $('#mvAvatar').text(who.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?');

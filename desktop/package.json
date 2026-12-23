@@ -1,0 +1,52 @@
+{
+  "name": "suulink-voucher-desktop",
+  "productName": "SuuLink Voucher Wifi",
+  "version": "1.0.7",
+  "description": "Desktop app for SuuLink Voucher Wifi (MikroTik hotspot voucher manager)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:backend": "powershell -ExecutionPolicy Bypass -File build-backend.ps1",
+    "dist": "npm run build:backend && electron-builder --win",
+    "dist:only": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.suulink.voucherwifi",
+    "productName": "SuuLink Voucher Wifi",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "splash.html",
+      "assets/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend-dist/meshvoucher-backend",
+        "to": "backend",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    }
+  }
+}

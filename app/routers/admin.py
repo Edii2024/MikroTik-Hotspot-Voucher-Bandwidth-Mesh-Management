@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import client_ip, current_user, require_role
 from app.models import AuditLog, DevicePolicy, Plan, Router, Site, User, Voucher, utcnow
-from app.services import audit, sync
+from app.services import audit, security, sync
 from app.services.mikrotik import RouterError, open_router
 from app.services.settings_service import SETTINGS_SCHEMA, get_all, get_setting, update_many
 
@@ -104,11 +104,15 @@ def read_settings(db: Session = Depends(get_db), _: User = Depends(require_role(
 @router.put("/settings")
 def write_settings(values: dict, request: Request, db: Session = Depends(get_db),
                    user: User = Depends(require_role("super_admin"))):
+    before = {k: get_setting(db, k) for k in security.RULE_SETTINGS}
     try:
         out = update_many(db, values)
     except ValueError as e:
         raise HTTPException(422, e.args[0])
     audit.log(db, user, "settings.update", ",".join(values.keys())[:200], values, client_ip(request))
+    if any(out[k] != v for k, v in before.items()):  # these are written into the router rules
+        for site in db.query(Site).filter(Site.security_monitoring.is_(True)).all():
+            security.push_site_rules(db, site)
     return out
 
 

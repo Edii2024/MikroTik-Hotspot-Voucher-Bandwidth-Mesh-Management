@@ -1,6 +1,7 @@
 {% extends "admin/base.html" %}
 {% block actions %}
 <button class="btn btn-sm btn-default" id="refresh"><i class="fas fa-sync-alt"></i> Refresh</button>
+<a href="/admin/reports" class="btn btn-sm btn-default"><i class="fas fa-chart-bar"></i> Reports</a>
 <button class="btn btn-sm btn-default" id="enforce" data-role="admin"><i class="fas fa-bolt text-warning"></i> Run enforcement</button>
 <a href="/admin/vouchers#generate" class="btn btn-sm btn-primary"><i class="fas fa-plus"></i> Generate vouchers</a>
 {% endblock %}
@@ -30,7 +31,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script src="/static/vendor/chart.umd.js"></script>
 <script>
 let charts = {}, last = null;
 const LC = { unused: 'secondary', active: 'success', expired: 'dark', disabled: 'danger' };

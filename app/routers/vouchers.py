@@ -11,7 +11,7 @@ from app.database import get_db
 from app.deps import check_site_access, client_ip, current_user, require_role
 from app.models import Plan, Site, User, Voucher, VoucherBatch, utcnow
 from app.schemas import BatchOut, BulkAction, VoucherGenerate, VoucherOut, VoucherUpdate
-from app.security import decode_token
+from app.security import user_from_token
 from app.services import audit, sync
 from app.services.mikrotik import RouterError, open_router
 from app.services.settings_service import get_all, get_setting
@@ -109,7 +109,7 @@ def export_csv(batch_id: int | None = None, status: str | None = None, db: Sessi
 def print_tickets(request: Request, batch_id: int, token: str, db: Session = Depends(get_db)):
     """Printable ticket sheet. Token is passed as a query param so it opens in a new tab."""
     try:
-        user = db.get(User, int(decode_token(token)["sub"]))
+        user = user_from_token(db, token)
     except Exception:
         raise HTTPException(401, "Invalid token")
     batch = db.get(VoucherBatch, batch_id)

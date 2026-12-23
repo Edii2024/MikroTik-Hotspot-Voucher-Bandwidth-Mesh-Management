@@ -19,7 +19,9 @@ How it works
 3. The admin login and the public portal call admin_failure() / portal_failure() directly.
 
 Blocks (BlockedHost) are temporary: hotspot = ip-binding type=blocked (by MAC), router = entry
-in mv-blacklist. housekeeping() lifts expired blocks and purges old events.
+in mv-blacklist. housekeeping() lifts expired blocks and purges old events. The mv-blacklist drop
+rules are installed whenever a site is monitored or has an active router block, so a manual block
+works on a site with monitoring off too.
 """
 from __future__ import annotations
 
@@ -47,6 +49,7 @@ LOGGING = "/system/logging"
 LOG = "/log"
 PREFIX = "mv-sec:"
 WATCHED_LISTS = ("mv-tether", "mv-conn-flood", "mv-portscan")
+RULE_SETTINGS = ("sec_conn_limit", "sec_detect_portscan")  # written into the router rules: re-push on change
 
 # kind -> (default severity, human label)
 KINDS: dict[str, tuple[str, str]] = {
@@ -169,6 +172,33 @@ def _block_routers(db: Session, b: BlockedHost) -> list[Router]:
     return []  # portal / panel blocks live on this server only
 
 
+def _blacklist_rules() -> list[dict]:
+    return [{"path": FILTER, "comment": f"{PREFIX}blacklist-{chain}", "top": True,
+             "data": {"chain": chain, "src-address-list": "mv-blacklist", "action": "drop"}}
+            for chain in ("input", "forward")]
+
+
+def _has_router_block(db: Session, site: Site) -> bool:
+    now = utcnow()
+    return db.query(BlockedHost.id).filter(
+        BlockedHost.active.is_(True), BlockedHost.scope == "router",
+        (BlockedHost.site_id == site.id) | (BlockedHost.site_id.is_(None)),
+        (BlockedHost.expires_at.is_(None)) | (BlockedHost.expires_at > now)).first() is not None
+
+
+def _add_rule(api: BaseRouterAPI, rule: dict) -> None:
+    row = api.find_one(rule["path"], comment=rule["comment"])
+    if row:
+        api.update(rule["path"], row[".id"], **rule["data"])
+        return
+    extra = {}
+    if rule.get("top"):
+        first = next(iter(api.list(rule["path"])), None)
+        if first:
+            extra["place-before"] = first[".id"]
+    api.add(rule["path"], comment=rule["comment"], **rule["data"], **extra)
+
+
 def apply_block(db: Session, b: BlockedHost) -> list[str]:
     errors, tag = [], f"{PREFIX}block:{b.id}"
     minutes = int((b.expires_at - utcnow()).total_seconds() // 60) + 1 if b.expires_at else 0
@@ -191,6 +221,8 @@ def apply_block(db: Session, b: BlockedHost) -> list[str]:
                     if minutes:
                         data["timeout"] = f"{minutes}m"
                     api.upsert(ADDRESS_LIST, {"comment": tag}, data)
+                    for rule in _blacklist_rules():  # the list only blocks if something drops it
+                        _add_rule(api, rule)
         except RouterError as e:
             errors.append(f"{r.name}: {e}")
     return errors
@@ -242,9 +274,8 @@ def site_rules(db: Session, site: Site, hotspot: bool) -> list[dict]:
                           "data": {"chain": "prerouting", "protocol": "tcp", "psd": "21,3s,3,1",
                                    "action": "add-src-to-address-list", "address-list": "mv-portscan",
                                    "address-list-timeout": "1h", "passthrough": "yes"}})
-        for chain in ("input", "forward"):
-            rules.append({"path": FILTER, "comment": f"{PREFIX}blacklist-{chain}", "top": True,
-                          "data": {"chain": chain, "src-address-list": "mv-blacklist", "action": "drop"}})
+    if site.security_monitoring or _has_router_block(db, site):
+        rules.extend(_blacklist_rules())
     return rules
 
 
@@ -256,16 +287,7 @@ def apply_rules(api: BaseRouterAPI, rules: list[dict], monitoring: bool, hotspot
             if c.startswith(PREFIX) and not c.startswith(PREFIX + "block:") and c not in wanted:
                 api.remove(path, row[".id"])
     for rule in rules:
-        row = api.find_one(rule["path"], comment=rule["comment"])
-        if row:
-            api.update(rule["path"], row[".id"], **rule["data"])
-            continue
-        extra = {}
-        if rule.get("top"):
-            first = next(iter(api.list(rule["path"])), None)
-            if first:
-                extra["place-before"] = first[".id"]
-        api.add(rule["path"], comment=rule["comment"], **rule["data"], **extra)
+        _add_rule(api, rule)
     if monitoring and hotspot and not api.find_one(LOGGING, topics="hotspot", action="memory"):
         api.add(LOGGING, topics="hotspot", action="memory")  # failed voucher logins are hotspot,debug
 
@@ -545,19 +567,23 @@ def housekeeping(db: Session) -> None:
         _hits.pop(key, None)
 
 
-def summary(db: Session) -> dict:
+def summary(db: Session, sites: list[int] | None = None) -> dict:
+    """sites: limit to these site ids (an operator restricted to some sites); None = everything."""
     day = utcnow() - timedelta(hours=24)
-    recent = db.query(SecurityEvent).filter(SecurityEvent.last_seen >= day).all()
+    ev, bl = db.query(SecurityEvent), db.query(BlockedHost)
+    if sites is not None:
+        ev, bl = ev.filter(SecurityEvent.site_id.in_(sites)), bl.filter(BlockedHost.site_id.in_(sites))
+    recent = ev.filter(SecurityEvent.last_seen >= day).all()
     by_kind: dict[str, int] = defaultdict(int)
     for e in recent:
         by_kind[e.kind] += e.count
-    open_q = db.query(SecurityEvent).filter(SecurityEvent.status == "open")
+    open_q = ev.filter(SecurityEvent.status == "open")
     attacks = ("hotspot_bruteforce", "router_bruteforce", "admin_bruteforce", "portal_bruteforce",
                "router_login_failed", "admin_login_failed", "hotspot_login_failed")
     return {
         "open": open_q.filter(SecurityEvent.severity != "info").count(),
         "open_critical": open_q.filter(SecurityEvent.severity == "critical").count(),
-        "blocked": db.query(BlockedHost).filter(BlockedHost.active.is_(True)).count(),
+        "blocked": bl.filter(BlockedHost.active.is_(True)).count(),
         "tethering_24h": by_kind.get("tethering", 0),
         "auth_attacks_24h": sum(by_kind.get(k, 0) for k in attacks),
         "anomalies_24h": sum(by_kind.get(k, 0) for k in ("mac_clone", "limit_bypass", "connection_flood",
