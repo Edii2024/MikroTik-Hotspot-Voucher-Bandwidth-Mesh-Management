@@ -13,7 +13,7 @@ from app.database import SessionLocal, ensure_schema
 from app.deps import is_https
 from app.models import User
 from app.routers import admin, auth, backup as backup_router, devices, network, plans, portal, reports as reports_router, \
-    security, uploads, users, vouchers
+    security, setup, uploads, users, vouchers
 from app.security import hash_password
 from app.services import backup, reports, sync
 from app.services.settings_service import get_setting
@@ -25,6 +25,7 @@ cfg = get_config()
 
 PANEL_PAGES = {
     "dashboard": "Dashboard", "reports": "Reports", "vouchers": "Vouchers", "plans": "Plans & Bandwidth", "sites": "Sites & Routers",
+    "setup": "Router Setup",
     "mesh": "Mesh Monitor", "devices": "Device Policies", "sessions": "Live Sessions", "security": "Security Center",
     "portal": "Portal Designer",
     "users": "Users & Resellers", "settings": "System Settings", "audit": "Audit Log",
@@ -178,7 +179,7 @@ def mobile_root():
 
 
 for r in (auth, users, network, plans, vouchers, devices, admin, portal, uploads, security, backup_router,
-          reports_router):
+          reports_router, setup):
     app.include_router(r.router)
 
 

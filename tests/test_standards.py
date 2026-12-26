@@ -208,3 +208,29 @@ def test_router_files_are_translated(c, env):
     assert "https://portal.example.com/capport/std-plaza" in readme and "login-by=https" in readme
     ext = zipfile.ZipFile(io.BytesIO(c.get(f"/api/v1/portal/{sid}/router-files.zip?mode=external").content))
     assert '<html lang="fr">' in ext.read("login.html").decode()
+
+
+def test_setup_guide_covers_the_whole_router_setup(c):
+    """Guide steps A-H: every contents link has its section, and the app-specific values are right."""
+    import ipaddress
+    import re
+    page = c.get("/admin/guide").text
+    links = re.findall(r'<a href="#([\w-]+)"', page)
+    ids = set(re.findall(r'<section class="card mv-step" id="([\w-]+)"', page))
+    assert ids <= set(links) and set(links) <= ids
+    for anchor in ("router-setup", "setup-main", "setup-guest", "setup-login", "setup-app", "setup-nodes",
+                   "setup-vouchers", "setup-test"):
+        assert anchor in ids
+    # setting the mode alone would switch containers off on a router that hosts this app
+    assert "mode=advanced container=yes" in page
+    # the panel wants the network, the hotspot wizard wants the router's address in it
+    net = str(ipaddress.ip_interface("10.5.50.1/22").network)
+    assert net in page and f"default: '{net}'" in c.get("/admin/sites").text
+    assert "/admin/guide#router-setup" in c.get("/admin/sites").text
+
+
+def test_container_does_not_trust_forged_addresses():
+    """uvicorn must not rewrite the client address: the app checks MV_TRUSTED_PROXIES itself."""
+    from pathlib import Path
+    cmd = next(x for x in (Path(__file__).parents[1] / "Dockerfile").read_text("utf-8").splitlines() if x.startswith("CMD"))
+    assert "forwarded-allow-ips" not in cmd
