@@ -58,6 +58,10 @@ class BaseRouterAPI:
     def remove(self, path: str, item_id: str) -> None:
         raise NotImplementedError
 
+    def command(self, path: str, **data) -> list[dict]:
+        """Run an action or set a single-item menu, e.g. "/system/backup/save", "/ip/dns/set"."""
+        raise NotImplementedError
+
     def close(self) -> None:
         pass
 
@@ -136,6 +140,12 @@ class LiveRouterAPI(BaseRouterAPI):
         except Exception as e:
             raise RouterError(f"remove {path}: {e}") from e
 
+    def command(self, path: str, **data) -> list[dict]:
+        try:
+            return [dict(r) for r in self._api(path, **self._clean(data))]
+        except Exception as e:
+            raise RouterError(f"{path}: {e}") from e
+
     def close(self) -> None:
         try:
             self._api.close()
@@ -196,6 +206,20 @@ class MockRouterAPI(BaseRouterAPI):
             rows = self.store.get(path, [])
             self.store[path] = [r for r in rows if r[".id"] != item_id]
 
+    def command(self, path: str, **data) -> list[dict]:
+        menu, action = path.rsplit("/", 1)
+        with self._lock:
+            rows = self.store.setdefault(menu, [])
+            if action == "set":  # single-item menu
+                if not rows:
+                    rows.append({".id": "*0"})
+                rows[0].update(data)
+            elif action == "make-static":
+                next(r for r in rows if r[".id"] == data[".id"])["dynamic"] = "false"
+            else:
+                self.store.setdefault("commands", []).append({"path": path, **data})
+        return []
+
     # simulation helpers (tests / demo) ---------------------------
     def simulate_login(self, username: str, mac: str, ip: str, uptime: str = "5m",
                        bytes_in: int = 1000, bytes_out: int = 5000) -> None:
@@ -218,6 +242,20 @@ def _password(router: Router) -> str:
 PASSWORD_UNREADABLE = ("Router password can't be read on this server (it was saved with another secret key, "
                        "e.g. restored from another server's backup). Edit the router in Sites & Routers and "
                        "enter its password again.")
+
+
+@contextmanager
+def open_direct(host: str, port: int, username: str, password: str, use_ssl: bool = False,
+                timeout: int = 8) -> Iterator[BaseRouterAPI]:
+    """Connect with credentials that are not stored (router setup)."""
+    if get_config().ROUTER_DRIVER == "mock":
+        api: BaseRouterAPI = MockRouterAPI(host)
+    else:
+        api = LiveRouterAPI(host, port, username, password, use_ssl, timeout)
+    try:
+        yield api
+    finally:
+        api.close()
 
 
 @contextmanager

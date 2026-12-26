@@ -23,6 +23,16 @@
   .mv-fig figcaption { font-size: .8rem; color: var(--fg-muted); margin-top: .45rem; }
   .mv-guide code { font-family: var(--font-mono); font-size: .82em; background: var(--surface-3); color: var(--fg); padding: .1em .35em; border-radius: 4px; }
   .mv-guide pre { background: var(--surface-3); color: var(--fg); padding: .75rem 1rem; border-radius: var(--r-sm); font-size: .8rem; white-space: pre-wrap; }
+  .mv-step h3 { font-size: .95rem; font-weight: 600; margin: 1.25rem 0 .5rem; color: var(--fg); }
+  .mv-step h3:first-child { margin-top: 0; }
+  .mv-step li { margin-bottom: .35rem; }
+  .mv-step li pre { margin: .5rem 0; }
+  .mv-net { max-width: 640px; text-align: center; font-size: .85rem; color: var(--fg); }
+  .mv-net-box { border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); padding: .6rem; flex: 1 1 0; }
+  .mv-net-row { display: flex; gap: .6rem; margin-top: .5rem; }
+  .mv-net-guest { background: var(--brand-soft); border-color: var(--brand-text); flex-grow: 2; }
+  .mv-net-line { color: var(--fg-muted); font-size: .8rem; padding: .35rem 0; }
+  @media (max-width: 575.98px) { .mv-net-main .mv-net-row { flex-direction: column; } }
   .mv-guide-intro { font-size: 1rem; color: var(--fg-muted); }
   @media (max-width: 991.98px) {
     .mv-guide { grid-template-columns: minmax(0, 1fr); }
@@ -51,6 +61,15 @@
 <div class="mv-guide">
   <nav class="card mv-guide-toc" aria-label="Guide contents">
     <div class="card-body">
+      <h6>SET UP THE ROUTERS</h6>
+      <a href="#router-setup">A · How it fits together</a>
+      <a href="#setup-main">B · Main router</a>
+      <a href="#setup-guest">C · Guest network</a>
+      <a href="#setup-login">D · Login page</a>
+      <a href="#setup-app">E · Connect this app</a>
+      <a href="#setup-nodes">F · Mesh nodes</a>
+      <a href="#setup-vouchers">G · Plans &amp; vouchers</a>
+      <a href="#setup-test">H · Test &amp; fix</a>
       <h6>GETTING STARTED</h6>
       <a href="#sign-in">1 · Sign in</a>
       <a href="#dashboard">2 · Dashboard</a>
@@ -73,15 +92,232 @@
       <a href="#audit">16 · Audit Log</a>
       <h6>MORE</h6>
       <a href="#theme-api">17 · Dark mode &amp; API</a>
-      <a href="#router-setup">18 · Prepare a router</a>
-      <a href="#faq">19 · Troubleshooting</a>
+      <a href="#faq">18 · Troubleshooting</a>
     </div>
   </nav>
 
   <div>
-    <p class="mv-guide-intro">This guide walks through every page of the panel, in the order you'd set up a new network:
-      Sites &amp; Routers, then Plans, then Vouchers, then the Portal Designer. Click any screenshot to open it full size.
+    <p class="mv-guide-intro">New network? Follow steps A to H once, in order, to set up the MikroTik and connect it to this app.
+      Steps 1 to 18 then explain every page of the panel. Click any screenshot to open it full size.
       Some pages only appear for operators or admins.</p>
+
+    <div class="callout callout-success" data-role="admin"><b>Let the app do it.</b> <a href="/admin/setup">Router Setup</a> does steps C, D, E and most of F for you.
+      You still do the cables, the password and the update in step B, and the tests in step H. Follow A to H yourself only if you prefer to do it by hand.</div>
+
+    {% call step("A", "router-setup", "How the network fits together") %}
+      <p>These steps set up a <b>MikroTik hAP ax³</b> as the main router, with optional extra access points (nodes). The main router does all the work:
+        login page, addresses, vouchers and speed limits. Every node is a plain bridge that passes guests through to it, so guests see one Wi-Fi
+        name and one voucher works everywhere.</p>
+      <div class="mv-net" role="img" aria-label="The ISP modem connects to ether1 of the main router. The main router has a private bridge with ether2 for your PC, and bridge-hotspot with ether3 to ether5, wifi1, wifi2 and link1 for guests. Nodes connect to bridge-hotspot by cable or by a 5 GHz link.">
+        <div class="mv-net-box">ISP modem</div>
+        <div class="mv-net-line">↓ ether1</div>
+        <div class="mv-net-box mv-net-main"><b>Main router (hAP ax³)</b>
+          <div class="mv-net-row">
+            <div class="mv-net-box"><b>bridge</b><br>Private admin network<br><small>ether2: your PC and this app</small></div>
+            <div class="mv-net-box mv-net-guest"><b>bridge-hotspot</b><br>Guests: login page, vouchers, speed limits<br><small>ether3, ether4, ether5, wifi1, wifi2, link1</small></div>
+          </div>
+        </div>
+        <div class="mv-net-line">↓ cable (ether3–5) or 5 GHz link (link1)</div>
+        <div class="mv-net-row">
+          <div class="mv-net-box"><b>Node 1</b><br><small>cable</small></div>
+          <div class="mv-net-box"><b>Node 2</b><br><small>cable</small></div>
+          <div class="mv-net-box"><b>Node 3</b><br><small>wireless, one hop</small></div>
+        </div>
+      </div>
+      <ul class="mt-3">
+        <li><b>Cable</b> gives the best speed and stability. Use a <b>wireless</b> link only where no cable is possible: it shares 5 GHz airtime with
+          guests, needs Wi-Fi 6 MikroTik units at both ends, and should be one hop only.</li>
+        <li>The hAP ax³ doesn't support MikroTik's self-healing mesh (MeshPoint). If a node's link fails, it won't find a new path by itself.</li>
+        <li>Labels can differ slightly between WinBox versions. Test everything in step H before you sell access.</li>
+      </ul>
+    {% endcall %}
+
+    {% call step("B", "setup-main", "Prepare the main router") %}
+      <p>Start from the factory default configuration.</p>
+      <ol>
+        <li>Plug the ISP modem into <b>ether1</b> and your PC into <b>ether2</b>. Stay on this cable throughout.</li>
+        <li>Open WinBox, go to <b>Neighbors</b>, click the router's MAC address and connect. The user is <code>admin</code>; the password is on the sticker.</li>
+        <li>In <b>System → Users</b>, open <code>admin</code> and set a strong password.</li>
+        <li>In <b>System → Packages → Check For Updates</b>, install the latest stable version.</li>
+        <li>Open <b>New Terminal</b> and unlock the hotspot feature:
+<pre>/system/device-mode/update mode=advanced</pre>
+          <b>If this app runs, or will run, in a container on the router</b>, use this instead. Setting the mode alone switches containers off:
+<pre>/system/device-mode/update mode=advanced container=yes</pre></li>
+        <li>Within five minutes, unplug the power and plug it back in. A normal reboot cancels the change.</li>
+        <li>Reconnect and run <code>/system/device-mode/print</code>. It must show <code>hotspot: yes</code>.</li>
+      </ol>
+      <p>Turn on <b>Safe Mode</b> before each step below and turn it off when the step works. If you lose the connection, the router undoes the changes
+        made since you turned it on.</p>
+    {% endcall %}
+
+    {% call step("C", "setup-guest", "Build the guest network") %}
+      <h3>Create the bridge and move the ports</h3>
+      <ol>
+        <li>In <b>Bridge → Bridge</b>, click <b>New</b>, name it <code>bridge-hotspot</code> and click <b>OK</b>.</li>
+        <li>In the <b>Ports</b> tab, open <code>ether3</code>, change <b>Bridge</b> to <code>bridge-hotspot</code>, set <b>Horizon</b> to <code>1</code> and click <b>OK</b>.</li>
+        <li>Repeat for <code>ether4</code>, <code>ether5</code>, <code>wifi1</code> and <code>wifi2</code>. Leave <code>ether2</code> alone.</li>
+      </ol>
+      <p>Ports with the same horizon number can't pass traffic to each other. That keeps guests on different nodes apart.</p>
+      <h3>Set the guest Wi-Fi</h3>
+      <p>In <b>WiFi</b>, open <code>wifi1</code> (5 GHz), set these fields, then repeat for <code>wifi2</code> (2.4 GHz).</p>
+      <div class="table-responsive"><table class="table table-sm">
+        <thead><tr><th>Section</th><th>Field</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr><td>Configuration</td><td>Mode</td><td><code>ap</code></td></tr>
+          <tr><td>Configuration</td><td>SSID</td><td><code>MyHotspot</code>, or your own Wi-Fi name</td></tr>
+          <tr><td>Configuration</td><td>Country</td><td>Your country</td></tr>
+          <tr><td>Security</td><td>Authentication Types</td><td>Untick all (open network)</td></tr>
+          <tr><td>Datapath</td><td>Client Isolation</td><td><code>yes</code></td></tr>
+        </tbody></table></div>
+      <p>On <code>wifi1</code> only, set <b>Channel → Frequency</b> to one fixed channel that is legal in your country, such as <code>5180</code>.</p>
+      <h3>Protect your private network</h3>
+      <ol>
+        <li>In <b>IP → Firewall → Filter Rules</b>, click <b>New</b>: Chain <code>forward</code>, In. Interface <code>bridge-hotspot</code>,
+          Out. Interface <code>bridge</code>, Action <code>drop</code>.</li>
+        <li>Find the rule with action <code>fasttrack connection</code> and disable it. Plan speed limits don't apply to FastTracked traffic.</li>
+        <li>Don't add <code>bridge-hotspot</code> to the <b>LAN</b> interface list. Staying off it is what blocks guests from the router's admin pages.</li>
+      </ol>
+    {% endcall %}
+
+    {% call step("D", "setup-login", "Turn on the login page") %}
+      <p>Run the wizard once, on the main router only: <b>IP → Hotspot → Servers → Hotspot Setup</b>.</p>
+      <div class="table-responsive"><table class="table table-sm">
+        <thead><tr><th>Wizard screen</th><th>Enter</th></tr></thead>
+        <tbody>
+          <tr><td>Hotspot Interface</td><td><code>bridge-hotspot</code></td></tr>
+          <tr><td>Local Address of Network</td><td><code>10.5.50.1/22</code> (room for about 1,000 devices)</td></tr>
+          <tr><td>Masquerade Network</td><td>Ticked</td></tr>
+          <tr><td>Address Pool of Network</td><td>Accept the suggestion</td></tr>
+          <tr><td>Select Certificate</td><td><code>none</code></td></tr>
+          <tr><td>IP Address of SMTP Server</td><td><code>0.0.0.0</code></td></tr>
+          <tr><td>DNS Servers</td><td><code>1.1.1.1</code> and <code>8.8.8.8</code></td></tr>
+          <tr><td>DNS Name</td><td><code>login.myhotspot.lan</code>. Never this server's own domain.</td></tr>
+          <tr><td>Name of Local Hotspot User</td><td>Your own name and a strong password</td></tr>
+        </tbody></table></div>
+      <p>Then open <b>IP → Hotspot → Server Profiles → hsprof1 → Login</b> and tick <code>HTTP CHAP</code>, <code>Cookie</code> and <code>MAC Cookie</code>,
+        so returning phones reconnect by themselves. Leave <b>Use RADIUS</b> off: this app manages the vouchers.</p>
+      <p>Connect a phone to the guest Wi-Fi. The login page should open. Get this working before you go on.</p>
+    {% endcall %}
+
+    {% call step("E", "setup-app", "Connect this app to the router") %}
+      <p><code>&lt;SERVER_IP&gt;</code> is this server's address <b>as the router sees it</b>:</p>
+      <ul>
+        <li><b>A PC on ether2:</b> its <code>192.168.88.x</code> address. In <b>IP → DHCP Server → Leases</b>, open it and click <b>Make Static</b> so it never changes.</li>
+        <li><b>A container on the router:</b> <code>172.17.0.2</code> in our hosting guide.</li>
+        <li><b>A server elsewhere:</b> its VPN address. Use WireGuard, L2TP or SSTP; never open the API to the internet.</li>
+      </ul>
+      <p>In the router's terminal, create a login for the app that works only from that address:</p>
+<pre>/ip/service/set api address=&lt;SERVER_IP&gt;/32
+/ip/service/enable api
+/user/group/add name=mv policy=read,write,api,test,policy,sensitive
+/user/add name=meshvoucher group=mv password="&lt;STRONG&gt;" address=&lt;SERVER_IP&gt;/32</pre>
+      <p>Then in this panel, open <a href="/admin/sites">Sites &amp; Routers</a>:</p>
+      <ol>
+        <li>Add a <b>site</b>. Set <b>Hotspot LAN subnet</b> to <code>10.5.48.0/22</code>. That is the network that contains <code>10.5.50.1/22</code>;
+          with <code>10.5.50.0/24</code>, most guests would miss fair-share and protection.</li>
+        <li>Add a <b>router</b> with role <b>Gateway</b>, port <code>8728</code>, user <code>meshvoucher</code> and host <code>192.168.88.1</code>
+          (<code>172.17.0.1</code> if the app is in a container on the router).</li>
+        <li>Click the plug icon to <b>test the connection</b>.</li>
+      </ol>
+      <p><b>Optional: let guests reach this server.</b> Only needed for the balance checker, the external portal or the Captive Portal API when the server is
+        a PC on ether2. The drop rule from step C blocks it otherwise. Use port <code>8000</code>, or <code>8780</code> for the desktop app:</p>
+<pre>/ip/firewall/filter/add chain=forward in-interface=bridge-hotspot dst-address=&lt;SERVER_IP&gt; \
+    protocol=tcp dst-port=8000 action=accept comment="Guests to SuuLink portal"
+/ip/hotspot/walled-garden/ip/add dst-address=&lt;SERVER_IP&gt; protocol=tcp dst-port=8000 \
+    action=accept comment="SuuLink portal"</pre>
+      <p>In <b>IP → Firewall → Filter Rules</b>, drag the new accept rule <b>above</b> the drop rule. Guests can then also open the panel's sign-in page,
+        so use strong passwords.</p>
+    {% endcall %}
+
+    {% call step("F", "setup-nodes", "Add mesh nodes") %}
+      <p>Skip this step if you have one router. Prepare every node the same way, then connect it by cable <b>or</b> by radio.
+        Never use both on one node, because that creates a loop.</p>
+      <h3>1. Turn the unit into a plain bridge</h3>
+      <ol>
+        <li>Connect your PC to <b>ether5</b> of the new node. In WinBox, connect by its <b>MAC address</b>.</li>
+        <li>In <b>System → Reset Configuration</b>, tick <b>No Default Configuration</b> and reset. Reconnect by MAC address.</li>
+        <li>Set a strong password in <b>System → Users</b> and a name such as <code>node-1</code> in <b>System → Identity</b>.</li>
+        <li>In <b>Bridge → Bridge</b>, click <b>New</b> and name it <code>bridge1</code>.</li>
+        <li>In <b>Bridge → Ports</b>, add <code>ether1</code> to <code>ether5</code>, <code>wifi1</code> and <code>wifi2</code>, all with Bridge <code>bridge1</code>.</li>
+        <li>In <b>IP → DHCP Client</b>, click <b>New</b> and choose <code>bridge1</code>. The node now gets its address from the main router.</li>
+      </ol>
+      <p>Don't run Hotspot Setup or a DHCP server on a node. A second DHCP server breaks the network for everyone.</p>
+      <h3>2a. Cable node</h3>
+      <ol>
+        <li>Set <code>wifi1</code> and <code>wifi2</code> with the same guest Wi-Fi values as step C, but a different 5 GHz channel. Click <b>Enable</b>.</li>
+        <li>Run a cable from the node's <b>ether1</b> to ether3, ether4 or ether5 on the main router. For more nodes, put an ordinary gigabit switch on one of those ports.</li>
+      </ol>
+      <h3>2b. Wireless node</h3>
+      <p><b>On the main router, once:</b></p>
+      <ol>
+        <li>In <b>WiFi</b>, click <b>New</b> and choose a virtual interface. Name it <code>link1</code> with Master Interface <code>wifi1</code>.</li>
+        <li>Set Mode <code>ap</code>, SSID <code>MyHotspot-Link</code>, Hide SSID <code>yes</code>, authentication <code>WPA2 PSK</code> and <code>WPA3 PSK</code>, and a long passphrase.</li>
+        <li>In <b>Bridge → Ports</b>, add <code>link1</code> with Bridge <code>bridge-hotspot</code> and Horizon <code>1</code>.</li>
+      </ol>
+      <p><b>On each wireless node:</b></p>
+      <div class="table-responsive"><table class="table table-sm">
+        <thead><tr><th>Interface</th><th>Mode</th><th>SSID</th><th>Security</th><th>Bridge</th></tr></thead>
+        <tbody>
+          <tr><td><code>wifi1</code></td><td><code>station-bridge</code></td><td><code>MyHotspot-Link</code></td><td>The link passphrase</td><td><code>bridge1</code></td></tr>
+          <tr><td><code>wifi3</code> (new virtual, master <code>wifi1</code>)</td><td><code>ap</code></td><td><code>MyHotspot</code></td><td>Open</td><td><code>bridge1</code></td></tr>
+          <tr><td><code>wifi2</code></td><td><code>ap</code></td><td><code>MyHotspot</code></td><td>Open</td><td><code>bridge1</code></td></tr>
+        </tbody></table></div>
+      <p>Set the same country on both units, turn on <b>Client Isolation</b> for <code>wifi2</code> and <code>wifi3</code>, and add <code>wifi3</code> in <b>Bridge → Ports</b>.
+        Don't set a channel on <code>wifi3</code>: it follows the uplink. If <code>station-bridge</code> is missing from the Mode list, use the terminal:</p>
+<pre>/interface/wifi/set wifi1 configuration.mode=station-bridge</pre>
+      <p>On the main router, <b>WiFi → Registration</b> should list the node under <code>link1</code>. Aim for a signal of −65 dBm or better.</p>
+      <h3>3. Register the node</h3>
+      <ol>
+        <li>On the main router, in <b>IP → DHCP Server → Leases</b>, find the node, open it and click <b>Make Static</b>. Note its address and MAC.</li>
+        <li>In this panel, open <a href="/admin/devices">Device Policies → New policy</a>: the node's MAC address, type <code>ap</code>, action <b>Allow</b>.
+          The node can then update, and this app can reach it, without a voucher.</li>
+        <li>On the node, create the app's login:
+<pre>/user/group/add name=mv policy=read,write,api,test,policy,sensitive
+/user/add name=meshvoucher group=mv password="&lt;STRONG&gt;"</pre></li>
+        <li>On the node, in <b>IP → Services</b>, disable everything except <code>winbox</code> and <code>api</code>. Set <b>Available From</b> to
+          <code>192.168.88.0/24</code> for <code>winbox</code> and <code>&lt;SERVER_IP&gt;/32</code> for <code>api</code>. If the app is in a container on the
+          main router, use <code>10.5.50.1/32</code> for <code>api</code>, because the router hides the container's own address.</li>
+        <li>In <a href="/admin/sites">Sites &amp; Routers</a>, add the node to the same site with role <b>Mesh node</b> and its static address, then test the connection.
+          It now shows in the <a href="/admin/mesh">Mesh Monitor</a>.</li>
+        <li>Last, once WinBox works by IP address from your PC on the main router, set <b>Tools → MAC Server → MAC WinBox Server</b> to <code>none</code> on the node.</li>
+      </ol>
+    {% endcall %}
+
+    {% call step("G", "setup-vouchers", "Create plans, vouchers and your login page") %}
+      <p>This app does the voucher work, so you <b>don't need MikroTik's User Manager or RADIUS</b>. Vouchers live on the main router, and one voucher works on every node.</p>
+      <ol>
+        <li><a href="/admin/plans">Plans &amp; Bandwidth</a>: create a plan, for example <i>1 Day</i> with 5120 kbps download, 2048 kbps upload and 24 validity hours.
+          Validity starts at the first login, so unsold vouchers don't expire.</li>
+        <li><a href="/admin/vouchers">Vouchers</a>: <b>Generate vouchers</b>, then print the batch.</li>
+        <li><a href="/admin/portal">Portal Designer</a>: style the login page, download <b>Router files (hosted)</b> and drag them into the router's
+          <code>hotspot</code> folder in WinBox <b>Files</b>.</li>
+      </ol>
+    {% endcall %}
+
+    {% call step("H", "setup-test", "Test before you sell") %}
+      <ul class="mv-checks">
+        <li>A phone gets the login page on the main router and on every node.</li>
+        <li>A voucher logs in, shows under <b>Live Sessions</b>, and a speed test matches the plan.</li>
+        <li>Walking between nodes keeps the phone online without a new login.</li>
+        <li>A guest phone can't open <code>192.168.88.1</code> or any node's address.</li>
+        <li>Two guest phones can't reach each other, on the same node or on different nodes.</li>
+        <li>The router is backed up from <b>Files → Backup</b>, and the vouchers from <b>System Settings → Backup</b>. Copy both to your PC.</li>
+      </ul>
+      <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead><tr><th>Problem</th><th>Likely cause</th><th>Fix</th></tr></thead>
+        <tbody>
+          <tr><td>Hotspot shows "not allowed by device-mode"</td><td>Hotspot is still locked</td><td>Repeat step B, items 5 to 7</td></tr>
+          <tr><td>The app's container won't start after step B</td><td><code>mode=advanced</code> was set without <code>container=yes</code></td><td>Run <code>/system/device-mode/update container=yes</code> and power-cycle</td></tr>
+          <tr><td>No login page on a node</td><td>Node port or Wi-Fi is outside <code>bridge1</code></td><td>Check <b>Bridge → Ports</b> on the node</td></tr>
+          <tr><td>Phones get a <code>192.168.88.x</code> address on a node</td><td>Node still runs its default setup</td><td>Repeat step F1 with <b>No Default Configuration</b></td></tr>
+          <tr><td>Wireless node never connects</td><td>Wrong passphrase, different country, or an older Wi-Fi 4 or 5 unit</td><td>Match the settings and use Wi-Fi 6 units at both ends</td></tr>
+          <tr><td>Whole network freezes after adding a node</td><td>Cable and radio link both active</td><td>Keep only one link</td></tr>
+          <tr><td>Speed limits are ignored</td><td>FastTrack is still on</td><td>Disable it in <b>IP → Firewall</b></td></tr>
+          <tr><td>Slow internet on a wireless node</td><td>Weak link or more than one hop</td><td>Move the node closer or run a cable</td></tr>
+          <tr><td>A node shows offline in this app, but guests can use it</td><td>No Allow policy, or its <code>api</code> service doesn't accept the server</td><td>Repeat step F3</td></tr>
+          <tr><td>Captive Portal API fails with "no DHCP network with address…"</td><td>The site's subnet doesn't match the router</td><td>Set it to <code>10.5.48.0/22</code></td></tr>
+        </tbody></table></div>
+    {% endcall %}
 
     {% call step(1, "sign-in", "Sign in") %}
       <p>Open <code>/admin</code> in your browser; you are sent to the sign-in page. Enter your username and password and click <b>Sign in</b>.
@@ -133,7 +369,7 @@
         and a <b>Standalone</b> router is a single-router site. Each site row links to its public portal and has Full sync, Fair-share and protection actions.</p>
       {{ fig("08-sites.png", "Two sites and their four routers, all online.") }}
       <p class="mt-3">Click <b>Add router</b> to enter its site, name, address, API port, username, password and role. Then use the plug icon on its row
-        to test the connection. Router passwords are stored encrypted.</p>
+        to test the connection. Router passwords are stored encrypted. New router? Follow <a href="#router-setup">steps A to H</a> first.</p>
       {{ fig("09-sites-modal.png", "The Add router form.") }}
     {% endcall %}
 
@@ -208,15 +444,7 @@
       {{ fig("23-api-docs.png", "Interactive API docs at /docs.") }}
     {% endcall %}
 
-    {% call step(18, "router-setup", "Prepare a MikroTik router") %}
-      <p>Before adding a router in step 7, allow API access from this server on the router (RouterOS terminal):</p>
-<pre>/ip service set api address=&lt;SERVER_IP&gt;/32
-/user group add name=mv policy=read,write,api,test,policy,sensitive
-/user add name=meshvoucher group=mv password=&lt;STRONG&gt; address=&lt;SERVER_IP&gt;/32</pre>
-      <p>Reach remote sites over a WireGuard, L2TP or SSTP VPN rather than exposing the API to the internet.</p>
-    {% endcall %}
-
-    {% call step(19, "faq", "Troubleshooting") %}
+    {% call step(18, "faq", "Troubleshooting") %}
       <div class="table-responsive">
         <table class="table table-sm mb-0">
           <thead><tr><th>Problem</th><th>Cause and fix</th></tr></thead>

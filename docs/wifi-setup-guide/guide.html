@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>MikroTik hAP ax³: captive portal Wi-Fi with the SuuLink app</title>
+<style>
+@page { size: A4; margin: 16mm 16mm 18mm; @bottom-right { content: counter(page) " / " counter(pages); font: 8pt "Segoe UI", sans-serif; color: #64748b; } }
+* { box-sizing: border-box; } body { font: 10.5pt/1.5 "Segoe UI", sans-serif; color: #0f172a; margin: 0 auto; max-width: 180mm; }
+h1 { font-size: 23pt; line-height: 1.2; margin: 0 0 2mm; } h2 { font-size: 15pt; margin: 0 0 2mm; break-after: avoid; } h3 { font-size: 11.5pt; margin: 4mm 0 1mm; break-after: avoid; }
+p { margin: 0 0 2.5mm; } ol, ul { margin: 0 0 3mm; padding-left: 6mm; } li { margin-bottom: 1mm; }
+.sub { color: #475569; } section { margin-top: 9mm; } .new { break-before: page; margin-top: 0; }
+h2 b { display: inline-block; width: 8.5mm; height: 8.5mm; line-height: 8.5mm; border-radius: 50%; background: #16a34a; color: #fff; text-align: center; font-size: 12pt; margin-right: 2mm; }
+figure { margin: 2mm 0 4mm; break-inside: avoid; } figure img { display: block; max-width: 100%; max-height: 118mm; border: 1px solid #cbd5e1; border-radius: 2mm; }
+figcaption { font-size: 8.8pt; color: #475569; margin-top: 1mm; }
+code { font: 9pt Consolas, monospace; background: #f1f5f9; padding: .3mm 1mm; border-radius: 1mm; } pre { font: 9pt Consolas, monospace; background: #f1f5f9; padding: 2.5mm; border-radius: 1.5mm; white-space: pre-wrap; margin: 1mm 0 3mm; }
+.ok, .warn { border-left: 1.2mm solid #16a34a; background: #f0fdf4; padding: 2.5mm 3.5mm; margin: 2mm 0 4mm; break-inside: avoid; } .warn { border-color: #d97706; background: #fffbeb; }
+table { width: 100%; border-collapse: collapse; margin: 1mm 0 4mm; } td, th { border: 1px solid #cbd5e1; padding: 1.6mm 2.2mm; text-align: left; vertical-align: top; } th { background: #f1f5f9; } tr { break-inside: avoid; }
+.two { display: flex; gap: 6mm; align-items: flex-start; } .two > * { flex: 1; } .phone { flex: 0 0 52mm; }
+svg { display: block; width: 100%; } svg text { font: 12px "Segoe UI", sans-serif; fill: #0f172a; } svg .s { font-size: 10.5px; fill: #475569; } svg .h { font-weight: 600; }
+.box { fill: #fff; stroke: #94a3b8; } .bar { fill: #e2e8f0; } .g { fill: #dcfce7; stroke: #16a34a; } .red { fill: none; stroke: #e11d48; stroke-width: 3; } .l { stroke: #475569; stroke-width: 1.5; fill: none; }
+.chk { list-style: none; padding: 0; } .chk li::before { content: "☐"; font-size: 13pt; margin-right: 2mm; }
+</style></head><body>
+<h1>MikroTik hAP ax³: captive portal Wi-Fi with the SuuLink app</h1>
+<p class="sub">Step-by-step guide with screenshots · December 25, 2026 · for app version 1.0.8 or later</p>
+<p>At the end of this guide, guests join your Wi-Fi, see your login page and get online with a voucher. The SuuLink app controls it all: it sets up the router, creates the vouchers and shows who is online.</p>
+<figure><svg viewBox="0 0 680 250" role="img" aria-label="The ISP modem connects to ether1. Your PC with the app connects to ether2. Guests use the Wi-Fi and ether3 to ether5.">
+<rect class="box" x="10" y="85" width="120" height="60" rx="6"/><text class="h" x="70" y="112" text-anchor="middle">ISP modem</text><text class="s" x="70" y="130" text-anchor="middle">internet</text>
+<path class="l" d="M130 115H215"/><text class="s" x="172" y="107" text-anchor="middle">ether1</text>
+<rect class="box" x="215" y="15" width="250" height="215" rx="6"/><text class="h" x="340" y="38" text-anchor="middle">hAP ax³ (main router)</text>
+<rect class="box" x="230" y="52" width="220" height="62" rx="5"/><text class="h" x="340" y="76" text-anchor="middle">Private network</text><text class="s" x="340" y="95" text-anchor="middle">ether2 only · 192.168.88.1</text>
+<rect class="g" x="230" y="128" width="220" height="88" rx="5"/><text class="h" x="340" y="152" text-anchor="middle">Guest network</text><text class="s" x="340" y="171" text-anchor="middle">Login page, vouchers, speed limits</text><text class="s" x="340" y="190" text-anchor="middle">Wi-Fi, ether3, ether4, ether5</text>
+<path class="l" d="M450 83H535"/><text class="s" x="493" y="75" text-anchor="middle">ether2</text><rect class="box" x="535" y="50" width="135" height="66" rx="6"/><text class="h" x="602" y="78" text-anchor="middle">Your PC</text><text class="s" x="602" y="97" text-anchor="middle">SuuLink app</text>
+<path class="l" d="M450 172H535" stroke-dasharray="5 4"/><text class="s" x="493" y="164" text-anchor="middle">Wi-Fi</text><rect class="g" x="535" y="140" width="135" height="66" rx="6"/><text class="h" x="602" y="168" text-anchor="middle">Guests' phones</text><text class="s" x="602" y="187" text-anchor="middle">log in with a voucher</text></svg>
+<figcaption>Your PC and your guests use two separate networks on the same router.</figcaption></figure>
+<h3>You need</h3>
+<ul><li>A MikroTik hAP ax³ on its factory default configuration</li><li>A Windows PC with the SuuLink app and WinBox (free from mikrotik.com)</li><li>Two network cables, and a phone for testing</li></ul>
+<p class="sub"><b>About the pictures:</b> the app screenshots are real, but were taken with a simulated router. The WinBox pictures are drawings, so labels can differ slightly. In every picture, <b style="color:#e11d48">red</b> marks what to click. These steps have not yet been tried on a real hAP ax³, so finish the test list in step 10 before you sell access.</p>
+
+<section class="new"><h2><b>1</b>Plug in the cables</h2>
+<ol><li>Connect the ISP modem to <b>ether1</b>.</li><li>Connect your PC to <b>ether2</b>. Keep it there: the other ports become guest ports.</li><li>Turn off Wi-Fi on the PC, so it really uses the cable. Leave ether3 to ether5 empty for now.</li></ol>
+<figure><svg viewBox="0 0 680 150" role="img" aria-label="Ports: ether1 to the ISP modem, ether2 to your PC, ether3 to ether5 for guests later"><rect class="box" x="60" y="15" width="560" height="75" rx="8"/>
+<g><rect class="bar" x="90" y="32" width="70" height="42" rx="4"/><text class="h" x="125" y="58" text-anchor="middle">ether1</text><rect class="bar" x="200" y="32" width="70" height="42" rx="4"/><text class="h" x="235" y="58" text-anchor="middle">ether2</text><rect class="g" x="310" y="32" width="70" height="42" rx="4"/><text x="345" y="58" text-anchor="middle">ether3</text><rect class="g" x="410" y="32" width="70" height="42" rx="4"/><text x="445" y="58" text-anchor="middle">ether4</text><rect class="g" x="510" y="32" width="70" height="42" rx="4"/><text x="545" y="58" text-anchor="middle">ether5</text></g>
+<rect class="red" x="86" y="28" width="78" height="50" rx="5"/><rect class="red" x="196" y="28" width="78" height="50" rx="5"/><path class="l" d="M125 78V112M235 78V112"/><text x="125" y="130" text-anchor="middle">ISP modem</text><text x="235" y="130" text-anchor="middle">Your PC</text><text class="s" x="445" y="130" text-anchor="middle">Guests and extra access points, later</text></svg>
+<figcaption>Go by the port labels on the router. This drawing does not show their real position.</figcaption></figure></section>
+
+<section><h2><b>2</b>Give the router a password and update it</h2>
+<ol><li>Open WinBox and click <b>Neighbors</b>. Click the router's MAC address, type user <code>admin</code> and the password from the router's sticker, and click <b>Connect</b>.</li>
+<li>Go to <b>System → Users</b>, open <code>admin</code> and set a strong password. Write it down.</li>
+<li>Go to <b>System → Packages → Check For Updates</b> and install the latest stable version. The router restarts by itself.</li>
+<li>Go to <b>IP → DHCP Server → Leases</b>, open the line of your PC and click <b>Make Static</b>. The router only accepts the app from this address, so it must never change.</li></ol>
+<figure><svg viewBox="0 0 680 185" role="img" aria-label="Drawing of WinBox: choose the router under Neighbors, then Connect; then System, Users, admin"><rect class="box" x="5" y="5" width="325" height="172" rx="6"/><rect class="bar" x="6" y="6" width="323" height="26" rx="5"/><text class="h" x="18" y="24">WinBox: connect</text>
+<text class="s" x="18" y="52">Login: admin</text><text class="s" x="150" y="52">Password: ••••••••</text><rect class="bar" x="18" y="66" width="80" height="24" rx="3"/><text x="58" y="83" text-anchor="middle">Neighbors</text><rect class="red" x="15" y="63" width="86" height="30" rx="4"/>
+<rect class="g" x="18" y="102" width="298" height="26" rx="3"/><text x="28" y="120">48:A9:8A:xx:xx:xx    hAP ax³</text><rect class="red" x="15" y="99" width="304" height="32" rx="4"/><rect class="bar" x="236" y="142" width="80" height="24" rx="3"/><text x="276" y="159" text-anchor="middle">Connect</text><rect class="red" x="233" y="139" width="86" height="30" rx="4"/>
+<rect class="box" x="350" y="5" width="325" height="172" rx="6"/><rect class="bar" x="351" y="6" width="323" height="26" rx="5"/><text class="h" x="363" y="24">System → Users → admin</text><text class="s" x="363" y="60">Name</text><rect class="box" x="450" y="44" width="205" height="24"/><text x="460" y="61">admin</text><text class="s" x="363" y="100">Group</text><rect class="box" x="450" y="84" width="205" height="24"/><text x="460" y="101">full</text><rect class="bar" x="450" y="126" width="120" height="26" rx="3"/><text x="510" y="144" text-anchor="middle">Password…</text><rect class="red" x="447" y="123" width="126" height="32" rx="4"/></svg><figcaption>Drawing of the WinBox screens.</figcaption></figure>
+<div class="warn"><b>Don't run Hotspot Setup or install User Manager.</b> The app does that work. If the router already has a hotspot, the app refuses to set it up.</div></section>
+
+<section class="new"><h2><b>3</b>Open the app and sign in</h2>
+<ol><li>Start <b>SuuLink Voucher Wifi</b> on the PC. If Windows Firewall asks, allow it on private networks.</li>
+<li>Sign in. The first login is <code>superadmin</code> with password <code>ChangeMe!2026</code>.</li><li>Open the menu at the top right and choose <b>Change password</b>. Do this now.</li></ol>
+<figure><img src="img/01-login.png" alt="Sign-in page with the Sign in button marked" style="max-height:80mm"><figcaption>The sign-in page.</figcaption></figure>
+<p>In the left menu, click <b>Router Setup</b>.</p>
+<figure><img src="img/02-open-setup.png" alt="Router Setup marked in the left menu" style="max-height:100mm"><figcaption>Router Setup is under Network.</figcaption></figure></section>
+
+<section class="new"><h2><b>4</b>Fill in your Wi-Fi details and check the router</h2>
+<table><tr><th>Field</th><th>What to enter</th></tr>
+<tr><td>Router address</td><td><code>192.168.88.1</code> (the factory address)</td></tr>
+<tr><td>Admin username and password</td><td><code>admin</code> and the password from step 2. The app uses it once and doesn't save it.</td></tr>
+<tr><td>New site name</td><td>The place, for example <i>Market</i></td></tr>
+<tr><td>Guest Wi-Fi name</td><td>The name guests see on their phones</td></tr>
+<tr><td>Wi-Fi country</td><td>Your country, spelled as in WinBox under WiFi → Configuration → Country</td></tr>
+<tr><td>5 GHz channel</td><td><code>5180</code>, or another channel that is legal in your country</td></tr></table>
+<figure><img src="img/03-form.png" alt="Router Setup form with Check router marked" style="max-height:76mm"><figcaption>Fill in the form and click <b>Check router</b>. This changes nothing on the router.</figcaption></figure>
+<h3>If the hotspot feature is locked</h3>
+<figure><img src="img/04-locked.png" alt="Message that the hotspot is locked, with the Unlock button marked" style="max-height:36mm"></figure>
+<ol><li>Click <b>Unlock the hotspot feature</b>.</li><li>Within 5 minutes, pull out the router's power plug and put it back. A normal restart cancels the change.</li><li>Wait until the router is back, then click <b>Check router</b> again.</li></ol>
+<p>Still locked? In WinBox, open <b>New Terminal</b>, run this line and cut the power again:</p><pre>/system/device-mode/update hotspot=yes</pre></section>
+
+<section class="new"><h2><b>5</b>Let the app set up the router</h2>
+<ol><li>When the app says <b>Ready</b>, read the list and click <b>Set up router</b>.</li><li>Confirm. Keep the page open and the power on until it finishes.</li></ol>
+<figure><img src="img/05-ready.png" alt="Ready message with Set up router marked" style="max-height:75mm"><figcaption>The app lists what it is about to do.</figcaption></figure>
+<figure><img src="img/06-done.png" alt="All nine setup steps with a green tick" style="max-height:64mm"><figcaption>Every line needs a green tick.</figcaption></figure>
+<div class="ok"><b>The router and the app are now connected.</b> The guest network, the login page, the firewall and the app's own login on the router are ready.</div>
+<div class="warn"><b>A step failed?</b> Read the red text, fix the cause and run it again. That is safe. To undo everything, restore <code>suulink-before-setup.backup</code> in WinBox under <b>Files</b>.</div></section>
+
+<section class="new"><h2><b>6</b>Create a plan</h2>
+<div class="two"><div><p>A plan is what you sell: a speed, a time and a price.</p><ol><li>Open <b>Plans &amp; Bandwidth</b> and click <b>New plan</b>.</li><li><b>Display name:</b> what guests see, such as <i>1 Day · 5 Mbps</i>.</li><li><b>Router profile name:</b> a short name without spaces, such as <code>day-5m</code>. You can't change it later.</li><li><b>Price:</b> your price.</li><li><b>Download and Upload:</b> 1024 is 1 Mbps, so <code>5120</code> is 5 Mbps.</li><li><b>Validity:</b> <code>24</code> hours. The time starts at the first login, so unsold vouchers don't expire.</li><li>Leave the rest as it is and click <b>Save</b>.</li></ol></div>
+<figure style="flex:0 0 88mm"><img src="img/07-plan.png" alt="New plan form filled in, with Save marked" style="max-height:150mm"></figure></div></section>
+
+<section class="new"><h2><b>7</b>Create and print vouchers</h2>
+<ol><li>Open <b>Vouchers</b> and click <b>Generate vouchers</b>.</li><li>Choose the site and the plan, type how many you want and click <b>Generate</b>.</li></ol>
+<figure><img src="img/08-generate.png" alt="Generate vouchers form with Generate marked" style="max-height:72mm"></figure>
+<p>The tickets open in a new page. Click <b>Print</b> and cut them out. To print them again later, open <b>Batches &amp; printing</b>.</p>
+<figure><img src="img/09-tickets.png" alt="Printable sheet of voucher tickets" style="max-height:90mm"><figcaption>One ticket is one voucher. It locks to the first phone that uses it.</figcaption></figure></section>
+
+<section class="new"><h2><b>8</b>Put your own login page on the router</h2>
+<ol><li>Open <b>Portal Designer</b> and choose your site at the top.</li><li>Set your title, logo and colours, then click <b>Save &amp; refresh preview</b>. The phone shows the result.</li><li>Click <b>Router files (hosted)</b>. A zip file downloads. Unzip it.</li></ol>
+<figure><img src="img/10-portal.png" alt="Portal Designer with Router files (hosted) marked" style="max-height:112mm"></figure>
+<ol start="4"><li>In WinBox, open <b>Files</b> and find the <code>hotspot</code> folder.</li><li>Drag <code>login.html</code>, <code>status.html</code> and <code>alogin.html</code> into it and replace the old files. Keep <code>md5.js</code>. If the zip has an <code>img</code> folder, put its files in <code>hotspot/img</code>.</li></ol>
+<figure><svg viewBox="0 0 680 120" role="img" aria-label="Drag the three files from the unzipped folder into the hotspot folder in WinBox Files"><rect class="box" x="5" y="5" width="250" height="108" rx="6"/><rect class="bar" x="6" y="6" width="248" height="26" rx="5"/><text class="h" x="18" y="24">Unzipped folder on your PC</text><text x="18" y="54">login.html</text><text x="18" y="75">status.html</text><text x="18" y="96">alogin.html</text><rect class="red" x="11" y="38" width="238" height="68" rx="4"/><path class="l" d="M262 70H405M395 62L406 70L395 78"/><text x="333" y="60" text-anchor="middle">drag</text><rect class="box" x="415" y="5" width="260" height="108" rx="6"/><rect class="bar" x="416" y="6" width="258" height="26" rx="5"/><text class="h" x="428" y="24">WinBox: Files</text><text class="s" x="428" y="54">suulink-before-setup.backup</text><rect class="g" x="428" y="66" width="234" height="28" rx="3"/><text x="438" y="85">hotspot</text></svg><figcaption>Drawing. After every design change, download and upload the files again.</figcaption></figure></section>
+
+<section class="new"><h2><b>9</b>Connect a phone</h2>
+<div class="two"><div><ol><li>On a phone, turn off mobile data and join your guest Wi-Fi. It has no password.</li><li>Your login page opens by itself. If it doesn't, open <code>http://login.myhotspot.lan</code> in the browser.</li><li>Type a voucher code, accept the terms and tap <b>Connect</b>.</li><li>Open any website to check that you are online.</li></ol>
+<p>In the app, open <b>Live Sessions</b>. The phone appears with its voucher, usage and expiry. <b>Disconnect</b> takes it offline.</p>
+<div class="ok"><b>Balance checker (optional).</b> "Check my balance" on the login page only works if phones can reach the app. In Router Setup, open <b>More options</b>, switch on <b>Let guests reach this server</b> and run the setup again. Then enter the PC's address, such as <code>http://192.168.88.10:8780</code>, as <b>Public URL</b> in System Settings → Portal, and repeat step 8. The PC must stay on.</div></div>
+<figure class="phone"><img src="img/11-phone.png" alt="The login page on a phone" style="max-height:none"><figcaption>What guests see.</figcaption></figure></div>
+<figure><img src="img/12-sessions.png" alt="Live Sessions with one phone online" style="max-height:78mm"><figcaption>The phone in the app.</figcaption></figure></section>
+
+<section class="new"><h2><b>10</b>Test before you sell</h2>
+<ul class="chk"><li>The login page opens on a phone, and a voucher gets it online</li><li>A speed test on the phone matches the plan</li><li>The phone can't open <code>192.168.88.1</code></li><li>Two guest phones can't reach each other</li><li>After you unplug the router and plug it back in, everything works again</li><li>You saved a backup of the app (System Settings → Backup) and of the router (WinBox → Files → Backup) on your PC</li></ul>
+<h3>If something goes wrong</h3>
+<table><tr><th>Problem</th><th>What to do</th></tr>
+<tr><td>"Cannot connect" when you check the router</td><td>Check that the PC's cable is in ether2 and its Wi-Fi is off. Check the password. In WinBox, make sure <b>IP → Services → api</b> is enabled.</td></tr>
+<tr><td>"This server is connected through ether3" (or another guest port)</td><td>Move the PC's cable to ether2.</td></tr>
+<tr><td>"This router already has a hotspot"</td><td>Someone set one up by hand. Back up the router, reset it to the factory configuration and start at step 2.</td></tr>
+<tr><td>"Prepare the guest Wi-Fi" fails</td><td>The country name or channel is wrong. Correct it and run the setup again.</td></tr>
+<tr><td>The login page doesn't open</td><td>Turn off mobile data and any VPN on the phone. Open <code>http://login.myhotspot.lan</code>.</td></tr>
+<tr><td>A voucher doesn't work on a second phone</td><td>Vouchers lock to the first phone. Use <b>reset MAC</b> on the Vouchers page.</td></tr>
+<tr><td>The router shows as offline in the app</td><td>Check the cable first. If the PC got a new address, make it static as in step 2. Then, in WinBox, open <b>IP → Services → api</b>, clear <b>Available From</b>, and run Router Setup again for the same site.</td></tr></table></section>
+
+<section class="new"><h2><b>11</b>Add more access points (optional)</h2>
+<p>An extra MikroTik Wi-Fi 6 unit, called a node, extends the same Wi-Fi. One voucher works everywhere. A cable is best. Use the wireless link only where no cable is possible, and only one hop from the main router.</p>
+<ol><li>In <b>Router Setup</b>, scroll to <b>Extra access points</b>. Choose the site, a name such as <code>node-1</code>, the connection and a new admin password.</li><li>Click <b>Download setup file</b>.</li></ol>
+<figure><img src="img/13-node.png" alt="Node form with Download setup file marked" style="max-height:66mm"></figure>
+<ol start="3"><li>Follow the list that appears in the app. It <b>erases the node</b> and sets it up by itself in about two minutes.</li><li>When the node is connected to the main router, click <b>Node is running: add it</b>.</li></ol>
+<figure><img src="img/14-node-steps.png" alt="Instructions for the node, with Node is running: add it marked" style="max-height:88mm"></figure>
+<figure><img src="img/15-node-online.png" alt="node-1 is online"><figcaption>The node is connected, and the app now monitors it.</figcaption></figure>
+<div class="warn"><b>Never connect a node by cable and by wireless at the same time.</b> That creates a loop and stops the whole network. Delete the <code>.rsc</code> file afterwards, because it contains passwords.</div></section>
+</body></html>

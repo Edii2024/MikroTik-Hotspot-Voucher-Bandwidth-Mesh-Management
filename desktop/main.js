@@ -237,6 +237,7 @@ function buildMenu() {
     {
       label: 'Help',
       submenu: [
+        { label: 'Set Up a Router', click: () => mainWindow.loadURL(`${baseUrl()}/admin/setup`) },
         { label: 'User Guide', click: () => mainWindow.loadURL(`${baseUrl()}/admin/guide`) },
         { label: 'API Docs', click: () => shell.openExternal(`${baseUrl()}/docs`) },
         { label: 'Server Log', click: () => shell.openPath(path.join(dataDir(), 'backend.log')) },

@@ -1,7 +1,7 @@
 {
   "name": "suulink-voucher-desktop",
   "productName": "SuuLink Voucher Wifi",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Desktop app for SuuLink Voucher Wifi (MikroTik hotspot voucher manager)",
   "main": "main.js",
   "private": true,

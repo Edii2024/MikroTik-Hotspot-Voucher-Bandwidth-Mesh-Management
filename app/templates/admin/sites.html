@@ -37,10 +37,7 @@
   <div class="card-body p-0 table-responsive" id="routerTable"></div>
 </div>
 <div class="callout callout-warning small">
-  <b>Router preparation:</b> <code>/ip service enable api</code> (or <code>api-ssl</code> on 8729), then create a dedicated user:
-  <code>/user group add name=mv policy=read,write,api,test,policy,sensitive</code> ·
-  <code>/user add name=meshvoucher group=mv password=STRONG address=&lt;this-server-ip&gt;</code>.
-  Restrict API access to this server's IP in <code>/ip service set api address=…</code>.
+  <b>New router?</b> Let the app configure it in <a href="/admin/setup">Router Setup</a>, or follow <a href="/admin/guide#router-setup">the setup guide, steps A to H</a>: main router, guest network, login page, the app's API login and mesh nodes.
 </div>
 {% endblock %}
 {% block scripts %}
@@ -50,7 +47,8 @@ const siteFields = [
   { key: 'name', label: 'Site name', required: true, col: 6 },
   { key: 'slug', label: 'Slug (portal URL)', required: true, col: 6, placeholder: 'market-mesh', help: 'lowercase, digits, dashes · /portal/<slug>' },
   { key: 'location', label: 'Location', col: 6 },
-  { key: 'lan_subnet', label: 'Hotspot LAN subnet', col: 3, default: '10.5.50.0/24' },
+  { key: 'lan_subnet', label: 'Hotspot LAN subnet', col: 3, default: '10.5.48.0/22',
+    help: 'The network, not the router address. Setup guide: 10.5.50.1/22 is 10.5.48.0/22' },
   { key: 'hotspot_server', label: 'Hotspot server name', col: 3, default: 'all' },
   { key: 'total_download_kbps', label: 'WAN download (kbps)', type: 'number', min: 0, col: 6, default: 0 },
   { key: 'total_upload_kbps', label: 'WAN upload (kbps)', type: 'number', min: 0, col: 6, default: 0 },
