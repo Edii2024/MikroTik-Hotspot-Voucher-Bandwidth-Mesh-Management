@@ -74,10 +74,25 @@ could fake its address. Run **one** app instance/worker, because the enforcement
 
 ### Prepare each MikroTik
 
+**Automatic:** panel → **Router Setup**. Plug this PC into ether2 of a factory-default RouterOS 7 router, enter its address and
+admin password, and the app checks it, backs it up, configures it and adds it to the panel. For nodes it creates a setup file that the
+node runs after a reset. Factory resets, device-mode power cycles and cables stay manual.
+
+**By hand:** the full WinBox walkthrough is in the panel: **User Guide, steps A to H** (`/admin/guide#router-setup`), written for a
+hAP ax³ main router with optional nodes. In short:
+
+1. **Device mode:** `/system/device-mode/update mode=advanced`, then power-cycle within 5 minutes. If the app runs in a
+   container on the router, add `container=yes` to the same command, because setting the mode resets it.
+2. **Guest network:** put ether3-5 and the Wi-Fi on `bridge-hotspot` (horizon 1, client isolation), keep ether2 on the
+   private `bridge`, drop forwarding from `bridge-hotspot` to `bridge`, and disable FastTrack (it bypasses speed limits).
+3. **Login page:** run Hotspot Setup on `bridge-hotspot` with `10.5.50.1/22`. In the panel, that site's **Hotspot LAN
+   subnet** is `10.5.48.0/22`. User Manager and RADIUS are not needed.
+4. **API login for the app:**
+
 ```routeros
-/ip service set api address=<SERVER_IP>/32          # or api-ssl on 8729
-/user group add name=mv policy=read,write,api,test,policy,sensitive
-/user add name=meshvoucher group=mv password=<STRONG> address=<SERVER_IP>/32
+/ip/service/set api address=<SERVER_IP>/32          # or api-ssl on 8729
+/user/group/add name=mv policy=read,write,api,test,policy,sensitive
+/user/add name=meshvoucher group=mv password=<STRONG> address=<SERVER_IP>/32
 ```
 Reach remote sites over a **WireGuard / L2TP / SSTP VPN** rather than exposing the API to the internet. Then in the panel:
 1. **Sites & Routers** → add a site, add its routers (Gateway = runs the hotspot; Node = mesh member, monitored only) → *Test connection*.
@@ -87,8 +102,9 @@ Reach remote sites over a **WireGuard / L2TP / SSTP VPN** rather than exposing t
 5. Optional: **Sites → Fair-share (PCQ)**, **Device Policies** for CCTV/POS/staff.
 
 ### Mesh notes
-* Typical layout: one **gateway** runs the hotspot and the mesh nodes bridge clients to it (CAPsMAN / wifi mesh / HWMP+). Then usage is
-  counted in one place and roaming is seamless.
+* Typical layout: one **gateway** runs the hotspot and the nodes are plain bridges to it, by cable or a one-hop 5 GHz `station-bridge`
+  link. Then usage is counted in one place and roaming is seamless. The hAP ax³ does not support MikroTik's MeshPoint.
+* Nodes need a **Device Policy → Allow** for their MAC and the `api` service open to the server, or the app can't monitor them.
 * With **several gateways in one site**, every gateway receives every voucher. Activation and expiry are coordinated by the server,
   but each router counts uptime/bytes on its own (the engine keeps the highest). For strict shared quotas across many gateways, add
   RADIUS (see roadmap).
@@ -132,6 +148,7 @@ alerts and router status. On the phone, open `/m/` and choose **Add to Home Scre
 | POST | `/api/v1/auth/login` | Get JWT |
 | CRUD | `/api/v1/sites`, `/api/v1/routers` | Network inventory · `POST /routers/{id}/test` · `GET /routers/{id}/resources` |
 | POST | `/api/v1/sites/{id}/sync` · `/pcq` · GET `/mesh` | Full resync · fair-share · topology |
+| POST | `/api/v1/setup/check` · `/unlock` · `/main` · `/node` · `/node/finish` | Automatic router setup |
 | CRUD | `/api/v1/plans` | Bandwidth plans · `POST /plans/{id}/sync` |
 | POST | `/api/v1/vouchers/generate` | Create a batch (reseller credit enforced) |
 | GET | `/api/v1/vouchers?status=&site_id=&search=&page=` | List/filter |

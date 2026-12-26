@@ -1,0 +1,175 @@
+{% extends "admin/base.html" %}
+{% block head %}<style>#mOut .alert a, #nOut .alert a { color: inherit; text-decoration: underline; font-weight: 600; }</style>{% endblock %}
+{% block content %}
+<div class="card card-outline card-primary">
+  <div class="card-header"><h2 class="card-title"><i class="fas fa-server mr-1"></i> 1. Main router</h2></div>
+  <div class="card-body">
+    <p>The app configures the router for you: guest network, Wi-Fi, login page, firewall and its own login. Your private network on ether2 stays as it is.</p>
+    <p class="mb-1"><b>Before you start:</b></p>
+    <ol>
+      <li>Use a MikroTik with RouterOS 7 (such as the hAP ax³) on its <b>factory default configuration</b>, updated to the latest stable version.</li>
+      <li>Plug the internet into <b>ether1</b> and this computer into <b>ether2</b>.</li>
+      <li>Set a strong admin password on the router.</li>
+    </ol>
+    <form id="mainForm" autocomplete="off">
+      <div class="form-row">
+        <div class="form-group col-md-4"><label for="mHost">Router address</label><input class="form-control" id="mHost" name="host" value="192.168.88.1" required></div>
+        <div class="form-group col-md-4"><label for="mUser">Admin username</label><input class="form-control" id="mUser" name="username" value="admin" required></div>
+        <div class="form-group col-md-4"><label for="mPass">Admin password</label><input class="form-control" id="mPass" name="password" type="password" autocomplete="new-password">
+          <small class="form-text text-muted">Used once. The app does not save it.</small></div>
+        <div class="form-group col-md-4"><label for="mSite">Site</label><select class="form-control" id="mSite" name="site_id"></select></div>
+        <div class="form-group col-md-4" id="mSiteNameBox"><label for="mSiteName">New site name</label><input class="form-control" id="mSiteName" name="site_name" maxlength="100" placeholder="Market"></div>
+        <div class="form-group col-md-4"><label for="mName">Router name</label><input class="form-control" id="mName" name="router_name" value="GW-Main" maxlength="100" required></div>
+        <div class="form-group col-md-4"><label for="mSsid">Guest Wi-Fi name</label><input class="form-control" id="mSsid" name="ssid" value="MyHotspot" maxlength="32" required></div>
+        <div class="form-group col-md-4"><label for="mCountry">Wi-Fi country</label><input class="form-control" id="mCountry" name="country" placeholder="As WinBox spells it">
+          <small class="form-text text-muted">Leave empty to keep the router's country.</small></div>
+        <div class="form-group col-md-4"><label for="mChannel">5 GHz channel (MHz)</label><input class="form-control" id="mChannel" name="channel" type="number" min="0" max="7125" value="5180" required>
+          <small class="form-text text-muted">Must be legal in your country. 0 = automatic.</small></div>
+      </div>
+      <details class="mb-3"><summary>More options</summary>
+        <div class="form-row mt-2">
+          <div class="form-group col-md-4"><label for="mGuest">Guest network address</label><input class="form-control" id="mGuest" name="guest_address" value="10.5.50.1/22" required></div>
+          <div class="form-group col-md-4"><label for="mDns">Login page name</label><input class="form-control" id="mDns" name="dns_name" value="login.myhotspot.lan" required></div>
+          <div class="form-group col-md-4"><label for="mPort">API port</label><input class="form-control" id="mPort" name="port" type="number" min="1" max="65535" value="8728" required></div>
+          <div class="col-md-8"><div class="custom-control custom-switch"><input type="checkbox" class="custom-control-input" id="mPortal" name="guest_portal">
+            <label class="custom-control-label" for="mPortal">Let guests reach this server (balance checker, external portal)</label></div></div>
+          <div class="form-group col-md-4"><label for="mPortalPort">This server's port</label><input class="form-control" id="mPortalPort" name="portal_port" type="number" min="1" max="65535" value="8000" required></div>
+        </div>
+      </details>
+      <button class="btn btn-primary" id="mCheck"><i class="fas fa-search"></i> Check router</button>
+      <button type="button" class="btn btn-success d-none" id="mRun"><i class="fas fa-magic"></i> Set up router</button>
+    </form>
+    <div id="mOut" class="mt-3" aria-live="polite"></div>
+  </div>
+</div>
+
+<div class="card card-outline card-info">
+  <div class="card-header"><h2 class="card-title"><i class="fas fa-project-diagram mr-1"></i> 2. Extra access points (nodes)</h2></div>
+  <div class="card-body">
+    <p>Optional. For Wi-Fi 6 MikroTik units with two radios. The Wi-Fi name and country are copied from the main router.
+      <b>The node is erased</b> when you reset it.</p>
+    <form id="nodeForm" autocomplete="off">
+      <div class="form-row">
+        <div class="form-group col-md-4"><label for="nSite">Site</label><select class="form-control" id="nSite" name="site_id" required></select></div>
+        <div class="form-group col-md-4"><label for="nName">Node name</label><input class="form-control" id="nName" name="name" value="node-1" pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,39}" title="Letters, digits and dashes" required></div>
+        <div class="form-group col-md-4"><label for="nType">Connection</label><select class="form-control" id="nType" name="wireless"><option value="">Cable (best)</option><option value="1">Wireless 5 GHz link</option></select></div>
+        <div class="form-group col-md-4" id="nChannelBox"><label for="nChannel">5 GHz channel (MHz)</label><input class="form-control" id="nChannel" name="channel" type="number" min="0" max="7125" value="5220" required>
+          <small class="form-text text-muted">Different from the main router. 0 = automatic.</small></div>
+        <div class="form-group col-md-4"><label for="nPass">New admin password for the node</label><input class="form-control" id="nPass" name="admin_password" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></div>
+      </div>
+      <button class="btn btn-primary"><i class="fas fa-download"></i> Download setup file</button>
+      <button type="button" class="btn btn-success" id="nFinish"><i class="fas fa-check"></i> Node is running: add it</button>
+    </form>
+    <div id="nOut" class="mt-3" aria-live="polite"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const esc = MV.esc;
+const alertBox = (type, html) => `<div class="alert alert-${type}">${html}</div>`;
+const listOf = items => '<ul class="mb-0">' + items.map(i => `<li>${esc(i)}</li>`).join('') + '</ul>';
+async function busy(btn, fn) {
+  const $b = $(btn).prop('disabled', true);
+  try { await fn(); } catch (e) { MV.fail(e); } finally { $b.prop('disabled', false); }
+}
+function mainData() {
+  const f = document.getElementById('mainForm'), d = Object.fromEntries(new FormData(f));
+  d.site_id = d.site_id ? Number(d.site_id) : null;
+  ['channel', 'port', 'portal_port'].forEach(k => d[k] = Number(d[k]));
+  d.guest_portal = f.guest_portal.checked;
+  return d;
+}
+async function loadSites(select) {
+  const sites = await MV.sites(true);
+  MV.fillSelect('#mSite', sites, 'name', 'id', 'New site…');
+  MV.fillSelect('#nSite', sites, 'name', 'id');
+  if (select) $('#mSite, #nSite').val(select);
+  $('#mSite').trigger('change');
+}
+$('#mSite').on('change', function () { $('#mSiteNameBox').toggle(!this.value); $('#mSiteName').prop('required', !this.value); });
+$('#nType').on('change', function () { $('#nChannelBox').toggle(!this.value); });
+$('#mainForm').on('input change', () => $('#mRun').addClass('d-none'));  // changed values must be checked again
+
+async function checkRouter() {
+  $('#mOut').html(alertBox('light', 'Checking the router…'));
+  let r;
+  try { r = await MV.api('POST', '/api/v1/setup/check', mainData()); }
+  catch (e) { $('#mOut').html(alertBox('danger', esc(e.message))); return; }
+  let html = `<p><b>${esc(r.model || 'Router')}</b>, RouterOS ${esc(r.version)}. This server appears to it as <code>${esc(r.server_ip)}</code>${r.server_port ? ' on ' + esc(r.server_port) : ''}.</p>`;
+  if (r.warnings.length) html += alertBox('warning', listOf(r.warnings));
+  if (r.problems.length) html += alertBox('danger', '<b>Fix this first</b>' + listOf(r.problems));
+  if (r.hotspot_locked) html += '<button type="button" class="btn btn-warning" id="mUnlock"><i class="fas fa-unlock"></i> Unlock the hotspot feature</button>';
+  if (!r.problems.length) {
+    html += alertBox('info', (r.already_done ? '<b>The app set up this router before.</b> Running it again repairs the settings; guests disconnect for a moment.' : '<b>Ready.</b> The setup will:') + listOf([
+      'save a backup on the router first',
+      `make ${r.guest_ports.concat(r.wifi).join(', ')} the guest network ${r.guest_subnet}`,
+      `keep ether2 private and ${r.wan.join(', ')} for the internet`,
+      'make the guest Wi-Fi open (no password): guests sign in with a voucher',
+      'turn FastTrack off, so plan speed limits work',
+      'create a login for this app and add the router to the panel']));
+    $('#mRun').removeClass('d-none');
+  }
+  $('#mOut').html(html);
+}
+$('#mainForm').on('submit', e => { e.preventDefault(); busy('#mCheck', checkRouter); });
+$('#mOut').on('click', '#mUnlock', function () {
+  busy(this, async () => {
+    await MV.api('POST', '/api/v1/setup/unlock', mainData());
+    $('#mOut').html(alertBox('warning', '<b>Now unplug the router\'s power within 5 minutes and plug it back in.</b> A normal reboot cancels the change. When the router is back, click <b>Check router</b>.'
+      + '<br>Still locked after that? Run <code>/system/device-mode/update hotspot=yes</code> in WinBox → New Terminal and cut the power again.'));
+  });
+});
+$('#mRun').on('click', function () {
+  const d = mainData();
+  if (!MV.confirmBox(`Set up ${d.host} now?\n\nIts Wi-Fi and the guest ports will be reconfigured. Devices on them lose their connection.`)) return;
+  busy('#mRun, #mCheck', async () => {
+    $('#mOut').html(alertBox('light', 'Setting up the router. Keep this page open and the power on…'));
+    let r;
+    try { r = await MV.api('POST', '/api/v1/setup/main', d); }
+    catch (e) { $('#mOut').html(alertBox('danger', esc(e.message))); return; }
+    const steps = '<ul class="list-unstyled">' + r.steps.map(s => `<li><i class="fas fa-${s.ok ? 'check text-success' : 'times text-danger'}" aria-hidden="true"></i> <span class="sr-only">${s.ok ? 'Done:' : 'Failed:'}</span> ${esc(s.step)}${s.error ? '<br><small class="text-danger">' + esc(s.error) + '</small>' : ''}</li>`).join('') + '</ul>';
+    $('#mRun').addClass('d-none');
+    if (r.site_id) await loadSites(r.site_id);
+    $('#mOut').html(steps + (r.ok
+      ? alertBox('success', '<b>The router is set up.</b> Next: connect a phone to the guest Wi-Fi and check that the login page opens. Then create <a href="/admin/plans">plans</a> and <a href="/admin/vouchers">vouchers</a>, and upload your <a href="/admin/portal">login page design</a>. Finish with the <a href="/admin/guide#setup-test">test list</a>.')
+      : alertBox('danger', `<b>The setup stopped.</b> Fix the cause and run it again; finished steps are safe to repeat. To undo everything, restore <code>${esc(r.backup)}</code> in WinBox → Files.`)));
+    $('#mPass').val('');
+  });
+});
+
+const nodeName = () => document.getElementById('nName').value.trim();
+$('#nodeForm').on('submit', function (e) {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(this));
+  d.site_id = Number(d.site_id); d.channel = Number(d.channel); d.wireless = !!d.wireless;
+  busy($(this).find('[type=submit], .btn-primary'), async () => {
+    const text = await MV.api('POST', '/api/v1/setup/node', d);
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    $('<a>', { href: url, download: d.name + '.rsc' })[0].click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    const n = esc(d.name);
+    $('#nOut').html(alertBox('info', `<b>Now on the node:</b><ol class="mb-0">
+      <li>Connect your PC to the node by cable and open WinBox. Connect by MAC address.</li>
+      <li>Drag <code>${n}.rsc</code> into <b>Files</b>.</li>
+      <li>Open <b>New Terminal</b> and run the line below. It <b>erases the node</b> and sets it up:<br>
+        <code>/system/reset-configuration no-defaults=yes skip-backup=yes run-after-reset=${n}.rsc</code></li>
+      <li>Wait two minutes. ${d.wireless ? 'Place the node near the main router. <b>Do not connect it by cable as well</b>: that creates a loop.' : 'Connect the node\'s ether1 to ether3, ether4 or ether5 of the main router.'}</li>
+      <li>Click <b>Node is running: add it</b>.</li>
+      <li>Delete <code>${n}.rsc</code> from your PC and the node. It contains passwords.</li></ol>`));
+  });
+});
+$('#nFinish').on('click', function () {
+  busy(this, async () => {
+    try {
+      const r = await MV.api('POST', '/api/v1/setup/node/finish', { site_id: Number($('#nSite').val()), name: nodeName() });
+      $('#nOut').html(r.ok
+        ? alertBox('success', `<b>${esc(nodeName())} is online</b> at <code>${esc(r.ip)}</code>. See it in the <a href="/admin/mesh">Mesh Monitor</a>.${r.warning ? '<br>' + esc(r.warning) : ''}`)
+        : alertBox('danger', `Found ${esc(nodeName())} at <code>${esc(r.ip)}</code>, but could not sign in: ${esc(r.error)}`));
+    } catch (e) { $('#nOut').html(alertBox('danger', esc(e.message))); }
+  });
+});
+if (location.port) $('#mPortalPort').val(location.port);
+loadSites().catch(MV.fail);
+</script>
+{% endblock %}

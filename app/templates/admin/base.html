@@ -64,8 +64,8 @@
         <ul class="nav nav-pills nav-sidebar flex-column nav-child-indent" data-widget="treeview" role="menu">
           {% set icons = {'dashboard':'fa-th-large','reports':'fa-chart-bar','vouchers':'fa-ticket-alt','plans':'fa-sliders-h','sites':'fa-server',
             'mesh':'fa-project-diagram','devices':'fa-laptop-house','sessions':'fa-signal','security':'fa-shield-alt',
-            'portal':'fa-paint-brush','users':'fa-users-cog','settings':'fa-cog','audit':'fa-history','guide':'fa-book-open'} %}
-          {% set roles = {'plans':'operator','sites':'operator','mesh':'operator','devices':'operator','sessions':'operator',
+            'portal':'fa-paint-brush','users':'fa-users-cog','settings':'fa-cog','audit':'fa-history','guide':'fa-book-open','setup':'fa-magic'} %}
+          {% set roles = {'setup':'admin','plans':'operator','sites':'operator','mesh':'operator','devices':'operator','sessions':'operator',
             'security':'operator','portal':'admin','users':'admin','settings':'admin','audit':'admin'} %}
           {% set headers = {'vouchers':'SALES','sites':'NETWORK','portal':'ADMINISTRATION','guide':'HELP'} %}
           {% for key, label in pages.items() %}
