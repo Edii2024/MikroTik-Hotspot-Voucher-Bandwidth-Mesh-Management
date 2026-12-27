@@ -12,3 +12,21 @@ desktop/node_modules/
 desktop/build/
 desktop/backend-dist/
 desktop/release/
+
+# Never publish: local databases, uploads, keys and environment files
+*.db-*
+*.db.*
+*.bak
+*.sqlite*
+data/
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Local AI assistant files
+.claude/
+.claude.json
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
